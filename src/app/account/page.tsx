@@ -1,133 +1,108 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import {
-  LogIn,
-  LogOut,
-  ShieldCheck,
-  ShoppingBag,
-  Store,
-  UserCheck,
-  UserPlus,
-  Wrench,
-} from "lucide-react";
+import { LogIn, LogOut, ShieldCheck, UserPlus } from "lucide-react";
 import { signOutAction } from "@/app/auth/actions";
-import { AccountSettingsClient } from "@/components/account/AccountSettingsClient";
+import {
+  MyAccountWorkspace,
+  type BlockedMemberItem,
+} from "@/components/account/MyAccountWorkspace";
+import { evaluateBuyerEligibility } from "@/lib/buyer/validation";
 import { formatShortDate } from "@/lib/format";
-import { isSupabaseConfigured } from "@/lib/supabase/env";
-import { getSessionSummary } from "@/lib/supabase/server";
+import { memberAvatarSrc } from "@/lib/member-avatar";
+import { createSupabaseServerClient, getSessionSummary } from "@/lib/supabase/server";
 import { getServerServiceClient } from "@/lib/supabase/service";
 
 export const metadata: Metadata = {
-  title: "Account",
+  title: "My Account",
   description:
-    "Your verified UMS Buy-U account overview, university role, and marketplace status.",
+    "Manage your Buy-U personal profile, verified UMS identity, security, interests, and blocked members.",
 };
 
 export default async function AccountPage() {
-  const [configured, session] = await Promise.all([
-    Promise.resolve(isSupabaseConfigured()),
-    getSessionSummary(),
-  ]);
+  const session = await getSessionSummary();
 
   if (!session.isAuthenticated) {
     return (
-      <div className="mx-auto w-full max-w-[1100px] px-4 py-10 sm:px-6 lg:px-10">
-        <div className="border-b-2 border-[#14121A] pb-4">
-          <h1 className="text-3xl font-extrabold tracking-[-0.03em] text-[#14121A] sm:text-4xl">
-            UMS{" "}
-            <span className="font-editorial italic font-bold text-[#4E2A84]">
-              Account
-            </span>
-          </h1>
-          <p className="mt-2 max-w-[65ch] text-sm leading-relaxed text-[#4A4656]">
-            Sign in with your verified Universiti Malaysia Sabah account to
-            browse live campus listings and view your profile.
-          </p>
-        </div>
-
-        <div className="mt-8 grid grid-cols-1 gap-6 md:grid-cols-2">
-          <section className="border-2 border-[#14121A] bg-white p-6">
-            <h2 className="text-xl font-extrabold text-[#14121A]">
-              Sign in or create a UMS account
-            </h2>
-            <p className="mt-2 text-sm leading-relaxed text-[#4A4656]">
-              Students use <code className="font-mono text-[#4E2A84]">@iluv.ums.edu.my</code>{" "}
-              and staff use <code className="font-mono text-[#007D80]">@ums.edu.my</code>.
-              University roles are assigned strictly by the backend.
+      <div className="min-h-[calc(100vh-4rem)] bg-[#F7F7F9]">
+        <div className="mx-auto w-full max-w-[960px] px-4 py-12 sm:px-6 lg:px-10">
+          <div className="rounded-[24px] border border-[#E2E0EB] bg-white p-7 shadow-[0_1px_4px_rgba(20,18,26,0.03)] sm:p-10">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#4E2A84]">
+              Buy-U Account
             </p>
+            <h1 className="mt-1.5 text-[28px] font-bold tracking-[-0.025em] text-[#14121A] sm:text-[34px]">
+              Sign in to manage your account
+            </h1>
+            <p className="mt-2.5 max-w-[58ch] text-sm leading-relaxed text-[#4A4656]">
+              Use your verified Universiti Malaysia Sabah account to manage your
+              profile, password, marketplace interests, and blocked members.
+              Students sign in with{" "}
+              <code className="rounded bg-[#EDE5F6] px-1.5 py-0.5 font-mono text-xs font-semibold text-[#4E2A84]">
+                @iluv.ums.edu.my
+              </code>{" "}
+              and staff use{" "}
+              <code className="rounded bg-[#DDF5F2] px-1.5 py-0.5 font-mono text-xs font-semibold text-[#008386]">
+                @ums.edu.my
+              </code>
+              .
+            </p>
+
             <div className="mt-6 flex flex-wrap gap-3">
               <Link
                 href="/login"
-                className="inline-flex items-center gap-2 bg-[#4E2A84] px-5 py-2.5 text-sm font-bold text-white hover:bg-[#381C63] press-feedback editorial-cut-tr"
+                className="bu-press inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#4E2A84] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#381C63] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4E2A84]"
               >
                 <LogIn className="h-4 w-4" aria-hidden="true" />
                 <span>Sign In</span>
               </Link>
               <Link
                 href="/register"
-                className="inline-flex items-center gap-2 border-2 border-[#14121A] bg-white px-5 py-2.5 text-sm font-bold text-[#14121A] hover:bg-[#F7F7F5]"
+                className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[#E2E0EB] bg-white px-5 py-2.5 text-sm font-semibold text-[#14121A] transition-colors hover:border-[#CFCBD9] hover:bg-[#F7F7F9] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4E2A84]"
               >
                 <UserPlus className="h-4 w-4" aria-hidden="true" />
-                <span>Register</span>
+                <span>Create Account</span>
               </Link>
             </div>
-          </section>
-
-          <section className="border-2 border-[#14121A] bg-[#F7F7F5] p-6">
-            <h2 className="text-lg font-extrabold text-[#14121A]">
-              Environment &amp; Role Separation
-            </h2>
-            <dl className="mt-4 space-y-2.5 text-sm">
-              <div className="flex items-center justify-between border-b border-[#E2E0E8] pb-2">
-                <dt className="text-[#4A4656]">Target Project Ref</dt>
-                <dd className="font-mono font-semibold text-[#14121A]">
-                  duwwlcpdidrxkixvflag
-                </dd>
-              </div>
-              <div className="flex items-center justify-between border-b border-[#E2E0E8] pb-2">
-                <dt className="text-[#4A4656]">Environment Configured</dt>
-                <dd className="font-bold text-[#14121A]">
-                  {configured ? "Yes (Public Anon Key)" : "Not configured"}
-                </dd>
-              </div>
-              <div className="flex items-center justify-between">
-                <dt className="text-[#4A4656]">Active Session</dt>
-                <dd className="font-semibold text-[#14121A]">Guest</dd>
-              </div>
-            </dl>
-          </section>
-        </div>
-
-        <section
-          id="sell-roadmap"
-          className="mt-8 border-2 border-[#4E2A84] bg-white p-6"
-        >
-          <div className="flex items-center gap-2.5">
-            <Store className="h-5 w-5 text-[#4E2A84]" aria-hidden="true" />
-            <h2 className="text-lg font-extrabold text-[#14121A]">
-              Selling on Buy-U (Phase 3)
-            </h2>
           </div>
-          <p className="mt-2 max-w-[70ch] text-sm leading-relaxed text-[#4A4656]">
-            Verified UMS students (@iluv.ums.edu.my) will be able to open a
-            storefront and publish listings in Phase 3. UMS staff accounts can
-            browse, purchase, and request services, but cannot sell.
-          </p>
-        </section>
+        </div>
       </div>
     );
   }
 
   const profile = session.profile;
+  const member = evaluateBuyerEligibility(session);
+
+  let categories: Array<{ id: string; name: string }> | null = null;
+  let interests: string[] = [];
+  const memberClient = member.eligible ? await createSupabaseServerClient() : null;
+  if (memberClient && member.userId) {
+    const [available, saved] = await Promise.all([
+      memberClient
+        .from("categories")
+        .select("id,name")
+        .eq("active", true)
+        .in("kind", ["product", "service"])
+        .order("sort_order")
+        .order("id"),
+      memberClient
+        .from("user_category_interests")
+        .select("category_id")
+        .eq("user_id", member.userId),
+    ]);
+    if (!available.error && !saved.error) {
+      categories = available.data ?? [];
+      interests = (saved.data ?? []).map((row) => row.category_id);
+    }
+  }
 
   interface AccountExtraRow {
     bio?: string | null;
     faculty?: string | null;
     phone?: string | null;
     matric_number?: string | null;
-    notification_prefs?: { inquiries?: boolean; reviews?: boolean; community?: boolean } | null;
+    display_name: string | null;
   }
-  let blockedUsers: Array<{ id: string; displayName: string; createdAt: string }> = [];
+
+  let blockedUsers: BlockedMemberItem[] | null = null;
   let rawExtra: AccountExtraRow | null = null;
 
   const service = getServerServiceClient();
@@ -135,39 +110,55 @@ export default async function AccountPage() {
     const [pRes, bRes] = await Promise.all([
       service
         .from("profiles")
-        .select("bio,faculty,phone,matric_number,notification_prefs")
+        .select("display_name,bio,faculty,phone,matric_number")
         .eq("id", profile.id)
-        .maybeSingle()
-        .then(async (res) => {
-          if (!res.error) return res;
-          return service
-            .from("profiles")
-            .select("bio,faculty,phone,matric_number")
-            .eq("id", profile.id)
-            .maybeSingle();
-        }),
-      service.from("member_blocks").select("blocked_id,created_at").eq("blocker_id", profile.id).order("created_at", { ascending: false }),
+        .maybeSingle(),
+      service
+        .from("member_blocks")
+        .select("blocked_id,created_at")
+        .eq("blocker_id", profile.id)
+        .order("created_at", { ascending: false }),
     ]);
-    rawExtra = (pRes.data as AccountExtraRow | null) ?? null;
-    const bRows = (bRes.error ? [] : (bRes.data ?? [])) as Array<{ blocked_id: string; created_at: string }>;
-    if (bRows.length > 0) {
-      const { data: bProfs } = await service
-        .from("profiles")
-        .select("id,display_name,full_name")
-        .in("id", bRows.map((b) => b.blocked_id));
-      const nameMap = new Map(
-        ((bProfs ?? []) as Array<{ id: string; display_name: string | null; full_name: string | null }>).map((p) => [
-          p.id,
-          p.display_name || p.full_name || "UMS Member",
-        ])
-      );
+
+    rawExtra = pRes.error ? null : (pRes.data as AccountExtraRow | null);
+
+    if (!bRes.error) {
+      const bRows = bRes.data ?? [];
       blockedUsers = bRows.map((b) => ({
         id: b.blocked_id,
-        displayName: nameMap.get(b.blocked_id) ?? "UMS Member",
-        createdAt: b.created_at,
+        displayName: "UMS Member",
+        avatarUrl: null,
       }));
     }
+
+    if (blockedUsers?.length) {
+      const { data: bProfs } = await service
+        .from("public_profiles")
+        .select("id,display_name,avatar_url")
+        .in(
+          "id",
+          blockedUsers.map((b) => b.id)
+        );
+      const profMap = new Map(
+        (bProfs ?? []).map((p) => [
+          p.id,
+          {
+            name: p.display_name?.trim() || "UMS Member",
+            avatarUrl: memberAvatarSrc(p.id, p.avatar_url),
+          },
+        ])
+      );
+      blockedUsers = blockedUsers.map((b) => {
+        const info = profMap.get(b.id);
+        return {
+          id: b.id,
+          displayName: info?.name ?? "UMS Member",
+          avatarUrl: info?.avatarUrl ?? null,
+        };
+      });
+    }
   }
+
   const role = (profile?.university_role ?? "member").toLowerCase();
   const isStudent = role === "student";
   const isStaff = role === "staff";
@@ -177,207 +168,88 @@ export default async function AccountPage() {
     profile?.full_name ||
     session.email?.split("@")[0] ||
     "UMS Member";
-  const initials = displayName.slice(0, 2).toUpperCase();
 
   return (
-    <div className="mx-auto w-full max-w-[1200px] px-4 py-10 sm:px-6 lg:px-10">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b-2 border-[#14121A] pb-4">
-        <div>
-          <h1 className="text-3xl font-extrabold tracking-[-0.03em] text-[#14121A] sm:text-4xl">
-            Member{" "}
-            <span className="font-editorial italic font-bold text-[#4E2A84]">
-              Account
-            </span>
-          </h1>
-          <p className="mt-1 text-sm text-[#4A4656]">
-            Authoritative profile loaded from Supabase via your authenticated
-            session.
-          </p>
-        </div>
-
-        <form action={signOutAction}>
-          <button
-            type="submit"
-            className="inline-flex items-center gap-2 border-2 border-[#14121A] bg-white px-4 py-2 text-sm font-bold text-[#14121A] hover:bg-[#14121A] hover:text-white press-feedback"
-          >
-            <LogOut className="h-4 w-4" aria-hidden="true" />
-            <span>Sign out</span>
-          </button>
-        </form>
-      </div>
-
-      {/* Profile Overview */}
-      <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
-        <section className="border-2 border-[#14121A] bg-white p-6 lg:col-span-7">
-          <div className="flex items-center gap-4">
-            <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden border-2 border-[#14121A] bg-[#4E2A84] text-xl font-extrabold text-white editorial-cut-tr">
-              {profile?.avatar_url ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={profile.avatar_url}
-                  alt={displayName}
-                  className="h-full w-full object-cover"
-                />
-              ) : (
-                initials
-              )}
-            </div>
-
-            <div>
-              <h2 className="text-2xl font-extrabold text-[#14121A]">
-                {displayName}
-              </h2>
-              <div className="mt-1.5 flex flex-wrap gap-2">
-                <span className="bg-[#4E2A84] px-2.5 py-0.5 text-xs font-bold uppercase tracking-wider text-white">
-                  {isStudent ? "UMS Student" : isStaff ? "UMS Staff" : role}
-                </span>
-                <span
-                  className={`px-2.5 py-0.5 text-xs font-bold uppercase tracking-wider ${
-                    status === "active"
-                      ? "bg-[#00A3A6] text-[#14121A]"
-                      : "bg-[#14121A] text-white"
-                  }`}
-                >
-                  Status: {status}
-                </span>
-                {session.isEmailVerified ? (
-                  <span className="inline-flex items-center gap-1 border border-[#00A3A6] bg-[#F2FAFA] px-2 py-0.5 text-xs font-semibold text-[#007D80]">
-                    <UserCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                    Email Verified
-                  </span>
-                ) : null}
-              </div>
-            </div>
+    <div className="min-h-[calc(100vh-4rem)] bg-[#F7F7F9]">
+      <div className="mx-auto w-full max-w-[1060px] px-4 py-8 sm:px-6 lg:px-10">
+        <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
+          <div className="min-w-0">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#4E2A84]">
+              Buy-U Account
+            </p>
+            <h1 className="mt-1 text-[28px] font-bold tracking-[-0.025em] text-[#14121A] sm:text-[34px]">
+              My Account
+            </h1>
           </div>
 
-          <dl className="mt-6 space-y-3 border-t border-[#E2E0E8] pt-5 text-sm">
-            <div className="flex items-center justify-between gap-3">
-              <dt className="text-[#4A4656]">University Email</dt>
-              <dd className="font-mono font-semibold text-[#14121A]">
-                {session.email}
-              </dd>
-            </div>
-            <div className="flex items-center justify-between gap-3">
-              <dt className="text-[#4A4656]">Faculty</dt>
-              <dd className="font-semibold text-[#14121A]">
-                {profile?.faculty || "Not set yet"}
-              </dd>
-            </div>
-            <div className="flex items-center justify-between gap-3">
-              <dt className="text-[#4A4656]">Member Since</dt>
-              <dd className="font-semibold text-[#14121A]">
-                {profile?.created_at
-                  ? formatShortDate(profile.created_at)
-                  : "Verified member"}
-              </dd>
-            </div>
-          </dl>
-        </section>
-
-        {/* Role-Specific Capabilities */}
-        <section className="border-2 border-[#14121A] bg-[#F7F7F5] p-6 lg:col-span-5">
-          <h2 className="text-lg font-extrabold text-[#14121A]">
-            Your Campus Access
-          </h2>
-
-          <div className="mt-4 space-y-3">
+          {session.isActiveAdmin ? (
             <Link
-              href="/marketplace"
-              className="flex items-start gap-3 border border-[#14121A] bg-white p-4 hover:border-[#4E2A84]"
+              href="/admin"
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[#4E2A84]/30 bg-[#EDE5F6] px-4 py-2 text-xs font-semibold text-[#4E2A84] transition-colors hover:bg-[#4E2A84] hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4E2A84] sm:text-sm"
             >
-              <ShoppingBag
-                className="mt-0.5 h-5 w-5 shrink-0 text-[#4E2A84]"
-                aria-hidden="true"
-              />
-              <div>
-                <p className="text-sm font-bold text-[#14121A]">
-                  Browse Live Marketplace
-                </p>
-                <p className="text-xs text-[#4A4656]">
-                  Explore published UMSKAL listings, services, and free items.
-                </p>
-              </div>
+              <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+              <span>Admin Console</span>
             </Link>
+          ) : null}
+        </header>
 
-            {isStudent ? (
-              <div
-                id="sell-roadmap"
-                className="flex items-start gap-3 border border-[#D9D6E2] bg-white p-4"
+        <MyAccountWorkspace
+          signOutSlot={
+            <form action={signOutAction}>
+              <button
+                type="submit"
+                className="flex min-h-10 w-full cursor-pointer items-center gap-2.5 rounded-xl px-3.5 py-2 text-left text-sm font-semibold text-[#6B6779] transition-colors hover:bg-[#FEF2F2] hover:text-[#B42318] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4E2A84]"
               >
-                <Store
-                  className="mt-0.5 h-5 w-5 shrink-0 text-[#007D80]"
-                  aria-hidden="true"
-                />
-                <div>
-                  <p className="text-sm font-bold text-[#14121A]">
-                    Student Seller Storefront (Phase 3)
-                  </p>
-                  <p className="text-xs text-[#4A4656]">
-                    Your verified student role is eligible to list products,
-                    campus food, and services in Phase 3.
-                  </p>
-                </div>
-              </div>
-            ) : null}
-
-            {isStaff ? (
-              <div className="flex items-start gap-3 border border-[#D9D6E2] bg-white p-4">
-                <Wrench
-                  className="mt-0.5 h-5 w-5 shrink-0 text-[#1D70B8]"
-                  aria-hidden="true"
-                />
-                <div>
-                  <p className="text-sm font-bold text-[#14121A]">
-                    UMS Staff Buyer &amp; Service Access
-                  </p>
-                  <p className="text-xs text-[#4A4656]">
-                    Staff accounts can browse, purchase, contact sellers, and
-                    submit service requests. Selling is reserved for UMS
-                    students.
-                  </p>
-                </div>
-              </div>
-            ) : null}
-
-            {session.isActiveAdmin ? (
-              <Link
-                href="/admin"
-                className="flex items-start gap-3 border-2 border-[#4E2A84] bg-[#F8F4FC] p-4 hover:bg-[#4E2A84] hover:text-white group"
-              >
-                <ShieldCheck
-                  className="mt-0.5 h-5 w-5 shrink-0 text-[#4E2A84] group-hover:text-white"
-                  aria-hidden="true"
-                />
-                <div>
-                  <p className="text-sm font-bold">Open Admin Console</p>
-                  <p className="text-xs opacity-80">
-                    Verified active Buy-U administrator access.
-                  </p>
-                </div>
-              </Link>
-            ) : null}
-          </div>
-        </section>
-      </div>
-
-      {/* Phase 9E: Account Profile Editor, Notification Preferences & Blocked Members */}
-      {profile ? (
-        <AccountSettingsClient
-          initial={{
-            displayName: profile.display_name || profile.full_name || "",
-            bio: rawExtra?.bio || "",
-            faculty: rawExtra?.faculty || "",
-            phone: rawExtra?.phone || "",
-            prefs: {
-              inquiries: rawExtra?.notification_prefs?.inquiries !== false,
-              reviews: rawExtra?.notification_prefs?.reviews !== false,
-              community: rawExtra?.notification_prefs?.community !== false,
-            },
+                <LogOut className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Sign Out</span>
+              </button>
+            </form>
+          }
+          profile={{
+            displayName,
+            fullName: profile?.full_name || displayName,
+            email: session.email || "—",
+            role,
+            isStudent,
+            isStaff,
+            status,
+            isEmailVerified: session.isEmailVerified,
+            memberSince: profile?.created_at
+              ? formatShortDate(profile.created_at)
+              : "Verified member",
+            avatarUrl: profile
+              ? memberAvatarSrc(profile.id, profile.avatar_url)
+              : null,
+            matricNumber: rawExtra?.matric_number ?? null,
+            faculty: rawExtra?.faculty ?? profile?.faculty ?? null,
           }}
+          editableProfile={
+            rawExtra
+              ? {
+                  displayName: rawExtra.display_name ?? "",
+                  bio: rawExtra.bio ?? "",
+                  faculty: rawExtra.faculty ?? "",
+                  phone: rawExtra.phone ?? "",
+                }
+              : null
+          }
+          canEditPersonal={member.eligible}
+          canSetMatric={
+            isStudent &&
+            session.isEmailVerified &&
+            session.isActiveMember &&
+            rawExtra?.matric_number === null
+          }
+          canUnblock={
+            session.isEmailVerified &&
+            session.isActiveMember &&
+            (isStudent || isStaff)
+          }
+          categories={categories}
+          initialInterests={interests}
           blockedUsers={blockedUsers}
-          canSetMatric={role === "student" && session.isEmailVerified && session.isActiveMember && rawExtra?.matric_number === null}
         />
-      ) : null}
+      </div>
     </div>
   );
 }

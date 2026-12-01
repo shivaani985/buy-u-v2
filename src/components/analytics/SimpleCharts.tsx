@@ -8,10 +8,12 @@ export function TrendLineChart({
   points,
   valueFormatter,
   emptyLabel = "No activity recorded in this period.",
+  reporting = false,
 }: {
-  points: Array<{ label: string; value: number }>;
+  points: Array<{ label: string; value: number; orders?: number }>;
   valueFormatter: (v: number) => string;
   emptyLabel?: string;
+  reporting?: boolean;
 }) {
   if (points.length === 0) {
     return (
@@ -21,6 +23,7 @@ export function TrendLineChart({
     );
   }
   const max = Math.max(1, ...points.map((p) => p.value));
+  const peak = reporting ? Math.max(...points.map((p) => p.value)) : max;
   const w = 520;
   const h = 150;
   const pad = 16;
@@ -52,14 +55,15 @@ export function TrendLineChart({
           points={polyline}
         />
         {coords.map((c) => (
-          <circle key={c.label} cx={c.x} cy={c.y} r="3.5" fill="#008285">
-            <title>{`${c.label}: ${valueFormatter(c.value)}`}</title>
+          <circle key={c.label} cx={c.x} cy={c.y} r="3.5" fill="#008285" tabIndex={reporting ? 0 : undefined}
+            aria-label={c.orders === undefined ? undefined : `${c.label}: ${valueFormatter(c.value)}, ${c.orders} verified paid orders`}>
+            <title>{`${c.label}: ${valueFormatter(c.value)}${c.orders === undefined ? "" : ` · ${c.orders} verified paid orders`}`}</title>
           </circle>
         ))}
       </svg>
       <div className="flex items-center justify-between text-[10.5px] text-[#6B6779]">
         <span>{points[0]?.label}</span>
-        <span>Peak: {valueFormatter(max)}</span>
+        <span>Peak: {valueFormatter(peak)}</span>
         <span>{points[points.length - 1]?.label}</span>
       </div>
     </div>
@@ -71,7 +75,7 @@ export function HorizontalBarList({
   valueFormatter,
   emptyLabel = "No data available.",
 }: {
-  items: Array<{ label: string; value: number; color?: string }>;
+  items: Array<{ id?: string; label: string; value: number; color?: string }>;
   valueFormatter: (v: number) => string;
   emptyLabel?: string;
 }) {
@@ -82,11 +86,11 @@ export function HorizontalBarList({
   return (
     <div className="space-y-2.5">
       {items.map((item) => {
-        const pct = Math.max(4, Math.round((item.value / max) * 100));
+        const pct = item.id !== undefined && item.value === 0 ? 0 : Math.max(4, Math.round((item.value / max) * 100));
         return (
-          <div key={item.label} className="space-y-1">
+          <div key={item.id ?? item.label} className="space-y-1">
             <div className="flex items-center justify-between text-xs">
-              <span className="truncate font-semibold text-[#14121A]">{item.label}</span>
+              <span className="truncate font-semibold text-[#14121A]" title={item.id === undefined ? undefined : item.label}>{item.label}</span>
               <span className="font-bold text-[#4E2A84]">{valueFormatter(item.value)}</span>
             </div>
             <div className="h-2 w-full overflow-hidden rounded-full bg-[#F1EFF6]">

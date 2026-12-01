@@ -88,17 +88,21 @@ export function ReviewDialog({
     document.body.style.overflow = "hidden";
     closeButtonRef.current?.focus();
 
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      returnFocusRef.current?.focus();
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
     function handleKeyDown(e: KeyboardEvent) {
       if (e.key === "Escape" && !submitting) {
         onClose();
       }
     }
     window.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener("keydown", handleKeyDown);
-      returnFocusRef.current?.focus();
-    };
+    return () => window.removeEventListener("keydown", handleKeyDown);
   }, [open, submitting, onClose]);
 
   if (!open || typeof document === "undefined") return null;

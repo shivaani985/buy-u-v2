@@ -1,12 +1,33 @@
+"use client";
+
 import Image from "next/image";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { Clock, GraduationCap, KeyRound, ShieldCheck } from "lucide-react";
 
 interface SiteFooterProps {
   dataSource: "supabase" | "unconfigured";
+  isEligibleSeller?: boolean;
+  isActiveAdmin?: boolean;
 }
 
-export function SiteFooter({}: SiteFooterProps) {
+export function SiteFooter({
+  isEligibleSeller = false,
+  isActiveAdmin = false,
+}: SiteFooterProps) {
+  const pathname = usePathname();
+  const isSellerWorkspaceRoute =
+    pathname === "/seller" ||
+    pathname.startsWith("/seller/") ||
+    pathname === "/sell" ||
+    pathname.startsWith("/sell/");
+  const isAdminWorkspaceRoute =
+    (pathname === "/admin" || pathname.startsWith("/admin/")) &&
+    pathname !== "/admin/login";
+
+  if ((isEligibleSeller && isSellerWorkspaceRoute) || (isActiveAdmin && isAdminWorkspaceRoute)) {
+    return null;
+  }
   return (
     <footer className="mt-10 border-t border-[#2E2A3B] bg-[#14121A] text-white">
       <div

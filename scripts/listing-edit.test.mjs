@@ -70,29 +70,34 @@ test("validateVariantsInput enforces unique options, reserved stock, locked dele
   ];
   const referenced = new Set(["v1"]);
 
-  // Valid update: v1 active (qty >= 2), v2 active, XL inactive (omitted from p_variants so RPC sets active=false)
+  // Valid update: v1 active (qty >= 2), v2 active with imagePath, newly created XL inactive without imagePath
   const ok = validateVariantsInput({
     hasVariants: true,
     isService: false,
     targetStatus: "published",
     optionGroups: ["Size"],
     variants: [
-      { id: "v1", optionValues: { Size: "M" }, priceRm: "25.00", quantity: 3, active: true },
-      { id: "v2", optionValues: { Size: "L" }, priceRm: "28.50", quantity: 4, active: true },
-      { optionValues: { Size: "XL" }, priceRm: "30.00", quantity: 2, active: false },
+      { id: "v1", optionValues: { Size: "M" }, priceRm: "25.00", quantity: 3, active: true, imagePath: "seller/m.jpg" },
+      { id: "v2", optionValues: { Size: "L" }, priceRm: "28.50", quantity: 4, active: true, imagePath: null },
+      { optionValues: { Size: "XL" }, priceRm: "10.00", quantity: 2, active: false, imagePath: null },
     ],
     existingVariants: existing,
     referencedVariantIds: referenced,
   });
   assert.equal(ok.ok, true);
   if (ok.ok) {
-    assert.equal(ok.totalQuantity, 7); // active only: 3 + 4
-    assert.equal(ok.minPriceSen, 2500);
-    assert.equal(ok.variants?.length, 2); // inactive XL omitted from p_variants!
-    assert.equal(ok.variants?.some((v) => v.option_values.Size === "XL"), false);
+    assert.equal(ok.totalQuantity, 7); // active only: 3 + 4 (inactive XL qty=2 excluded)
+    assert.equal(ok.minPriceSen, 2500); // active only: RM 25.00 (inactive XL RM 10.00 excluded)
+    assert.equal(ok.variants?.length, 3); // all 3 variants returned with explicit active flags for save_listing_edit_atomic
+    assert.equal(ok.variants?.find((v) => v.id === "v1")?.active, true);
+    assert.equal(ok.variants?.find((v) => v.id === "v1")?.image_path, "seller/m.jpg");
+    assert.equal(ok.variants?.find((v) => v.id === "v2")?.active, true);
+    assert.equal(ok.variants?.find((v) => v.id === "v2")?.image_path, null);
+    assert.equal(ok.variants?.find((v) => v.option_values.Size === "XL")?.active, false);
+    assert.equal(ok.variants?.find((v) => v.option_values.Size === "XL")?.id, undefined);
   }
 
-  // Deactivating existing v2 (reservedQuantity=0) omits v2 from p_variants so RPC marks it active=false
+  // Deactivating existing v2 (reservedQuantity=0) preserves v2 with active=false and excludes it from active totals
   const deactivateV2 = validateVariantsInput({
     hasVariants: true,
     isService: false,
@@ -100,15 +105,38 @@ test("validateVariantsInput enforces unique options, reserved stock, locked dele
     optionGroups: ["Size"],
     variants: [
       { id: "v1", optionValues: { Size: "M" }, priceRm: "25.00", quantity: 3, active: true },
-      { id: "v2", optionValues: { Size: "L" }, priceRm: "28.50", quantity: 4, active: false },
+      { id: "v2", optionValues: { Size: "L" }, priceRm: "18.00", quantity: 4, active: false },
     ],
     existingVariants: existing,
     referencedVariantIds: referenced,
   });
   assert.equal(deactivateV2.ok, true);
   if (deactivateV2.ok) {
-    assert.equal(deactivateV2.variants?.length, 1);
-    assert.equal(deactivateV2.variants?.[0]?.id, "v1");
+    assert.equal(deactivateV2.variants?.length, 2);
+    assert.equal(deactivateV2.variants?.find((v) => v.id === "v1")?.active, true);
+    assert.equal(deactivateV2.variants?.find((v) => v.id === "v2")?.active, false);
+    assert.equal(deactivateV2.totalQuantity, 3);
+    assert.equal(deactivateV2.minPriceSen, 2500);
+  }
+
+  // Reactivating previously inactive v2 restores it to active=true and includes it in totals & minPriceSen
+  const reactivateV2 = validateVariantsInput({
+    hasVariants: true,
+    isService: false,
+    targetStatus: "published",
+    optionGroups: ["Size"],
+    variants: [
+      { id: "v1", optionValues: { Size: "M" }, priceRm: "25.00", quantity: 3, active: true },
+      { id: "v2", optionValues: { Size: "L" }, priceRm: "18.00", quantity: 4, active: true },
+    ],
+    existingVariants: [existing[0], { ...existing[1], active: false }],
+    referencedVariantIds: referenced,
+  });
+  assert.equal(reactivateV2.ok, true);
+  if (reactivateV2.ok) {
+    assert.equal(reactivateV2.variants?.find((v) => v.id === "v2")?.active, true);
+    assert.equal(reactivateV2.totalQuantity, 7);
+    assert.equal(reactivateV2.minPriceSen, 1800);
   }
 
   // Blocks deactivating or omitting variant v1 which has reservedQuantity=2
@@ -156,9 +184,9 @@ test("validateVariantsInput enforces unique options, reserved stock, locked dele
   assert.equal(dup.ok, false);
 });
 
-test("validateListingEditInput enforces 5-photo cap, archiving, and out-of-stock edits", () => {
-  // 5 total photos allowed (matches hosted RPC limit)
-  const fivePhotosOk = validateListingEditInput({
+test("validateListingEditInput enforces 10-photo cap, archiving, and out-of-stock edits", () => {
+  // 6 total photos allowed (matches hosted 10-photo limit)
+  const sixPhotosOk = validateListingEditInput({
     currentStatus: "published",
     currentReservedQuantity: 0,
     title: "IOT Box",
@@ -172,7 +200,7 @@ test("validateListingEditInput enforces 5-photo cap, archiving, and out-of-stock
     targetStatus: "published",
     rulesAcknowledged: true,
     allowOffers: false,
-    keptPhotoPaths: ["a.png", "b.png", "c.png"],
+    keptPhotoPaths: ["a.png", "b.png", "c.png", "d.png"],
     newPhotoCount: 2,
     hasVariants: false,
     optionGroups: [],
@@ -180,9 +208,34 @@ test("validateListingEditInput enforces 5-photo cap, archiving, and out-of-stock
     existingVariants: [],
     referencedVariantIds: new Set(),
   });
-  assert.equal(fivePhotosOk.ok, true);
+  assert.equal(sixPhotosOk.ok, true);
 
-  // Exceeding 5 total photos is blocked
+  // 10 total photos allowed (exact hosted limit)
+  const tenPhotosOk = validateListingEditInput({
+    currentStatus: "published",
+    currentReservedQuantity: 0,
+    title: "IOT Box",
+    description: "Student robotics kit in great condition.",
+    listingType: "business",
+    categoryId: "electronics",
+    priceRm: "15.00",
+    quantity: 1,
+    collectionAreaId: "cafe-umskal",
+    condition: "New/Unused",
+    targetStatus: "published",
+    rulesAcknowledged: true,
+    allowOffers: false,
+    keptPhotoPaths: ["1.png", "2.png", "3.png", "4.png", "5.png", "6.png", "7.png", "8.png"],
+    newPhotoCount: 2,
+    hasVariants: false,
+    optionGroups: [],
+    variants: [],
+    existingVariants: [],
+    referencedVariantIds: new Set(),
+  });
+  assert.equal(tenPhotosOk.ok, true);
+
+  // Exceeding 10 total photos (11) is blocked
   const tooManyPhotos = validateListingEditInput({
     currentStatus: "published",
     currentReservedQuantity: 0,
@@ -197,7 +250,7 @@ test("validateListingEditInput enforces 5-photo cap, archiving, and out-of-stock
     targetStatus: "published",
     rulesAcknowledged: true,
     allowOffers: false,
-    keptPhotoPaths: ["a.png", "b.png", "c.png", "d.png"],
+    keptPhotoPaths: ["1.png", "2.png", "3.png", "4.png", "5.png", "6.png", "7.png", "8.png", "9.png"],
     newPhotoCount: 2,
     hasVariants: false,
     optionGroups: [],
@@ -206,6 +259,7 @@ test("validateListingEditInput enforces 5-photo cap, archiving, and out-of-stock
     referencedVariantIds: new Set(),
   });
   assert.equal(tooManyPhotos.ok, false);
+  assert.match(tooManyPhotos.error, /10 photos/i);
 
   // Valid Out-of-Stock (qty=0) edit on published listing
   const outOfStock = validateListingEditInput({
@@ -333,4 +387,10 @@ test("description length boundaries enforce 20-3000 trimmed characters on create
   // 3001 trimmed chars -> rejected
   assert.equal(validateListingInput({ ...baseCreate, description: "a".repeat(3001) }).ok, false);
   assert.equal(validateListingEditInput({ ...baseEdit, description: "a".repeat(3001) }).ok, false);
+});
+
+test("mapAtomicUpdateError normalizes outdated hosted SQL 5-photo wording to 10 photos", () => {
+  const mapped = mapAtomicUpdateError("A listing can have at most 5 photos.");
+  assert.match(mapped, /10 photos/i);
+  assert.doesNotMatch(mapped, /5 photos/i);
 });

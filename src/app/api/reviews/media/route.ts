@@ -41,12 +41,12 @@ export async function GET(request: NextRequest) {
   const session = await getSessionSummary();
   const userId = session.profile?.id ?? null;
 
-  if (
-    !session.isAuthenticated ||
-    !session.isEmailVerified ||
-    !userId ||
-    session.profile?.status?.toLowerCase() !== "active"
-  ) {
+  const isAuthorizedMember =
+    session.isEmailVerified &&
+    Boolean(userId) &&
+    session.profile?.status?.toLowerCase() === "active";
+
+  if (!session.isAuthenticated || (!isAuthorizedMember && !session.isActiveAdmin)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401, headers: NO_STORE_HEADERS });
   }
 
@@ -60,8 +60,9 @@ export async function GET(request: NextRequest) {
 
   if (previewPath) {
     if (
-      !isValidValidatedReviewImagePath(previewPath, userId) &&
-      !isValidValidatedReviewVideoPath(previewPath, userId)
+      !userId ||
+      (!isValidValidatedReviewImagePath(previewPath, userId) &&
+        !isValidValidatedReviewVideoPath(previewPath, userId))
     ) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403, headers: NO_STORE_HEADERS });
     }

@@ -190,7 +190,10 @@ test("4. Order status tabs, deadlines and timeline reflect the unified lifecycle
   assert.equal(getOrderPresentation({ status: "completed", hasFinancialIssue: true }, now).tab, "refund-dispute");
   assert.equal(getOrderPresentation({ status: "paid", refundStatus: "succeeded" }, now).tab, "in-progress");
   assert.equal(getOrderPresentation({ status: "completed", refundStatus: "succeeded" }, now).tab, "completed");
-  assert.equal(getOrderPresentation({ status: "disputed", refundStatus: "awaiting_return" }, now).badge.label, "Refund awaiting return");
+  // FOD07-H: physical returns retired; awaiting_return never renders "Refund awaiting return"
+  assert.equal(getOrderPresentation({ status: "disputed", refundStatus: "awaiting_return" }, now).badge.label, "Disputed");
+  assert.equal(getOrderPresentation({ status: "disputed", refundStatus: "pending_execution" }, now).badge.label, "Refund pending");
+  assert.equal(getOrderPresentation({ status: "disputed", refundStatus: "failed" }, now).badge.label, "Refund under review");
   assert.equal(getOrderStatusBadge("paid").label, "Awaiting Collection");
   assert.equal(getOrderStatusBadge("paid", null, true).label, "Awaiting Service");
   assert.equal(getOrderStatusBadge("handed_over").label, "Awaiting Receipt Confirmation");

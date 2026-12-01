@@ -6,7 +6,7 @@ const UUID_RE =
 const CART_ELIGIBLE_KINDS = new Set(["pre_loved", "business", "service"]);
 
 export type CartIssueCode =
-  | "deleted"
+  | "listing_unavailable"
   | "archived"
   | "unavailable"
   | "self_purchase"
@@ -132,8 +132,8 @@ export function evaluateCartLineState(input: {
   if (!input.listing) {
     return {
       isValid: false,
-      issueCode: "deleted",
-      issueMessage: "This listing has been removed by the seller.",
+      issueCode: "listing_unavailable",
+      issueMessage: "This listing is currently unavailable.",
       unitPriceSen: 0,
       availableStock: 0,
       reservedQuantity: 0,

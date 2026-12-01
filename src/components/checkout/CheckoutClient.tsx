@@ -6,16 +6,15 @@ import Link from "next/link";
 import {
   AlertCircle,
   ArrowLeft,
+  ArrowRight,
   Check,
+  ClipboardCheck,
   Clock,
-  ExternalLink,
   Landmark,
   Loader2,
   MapPin,
   RefreshCw,
   ShieldCheck,
-  Store,
-  User,
   Utensils,
 } from "lucide-react";
 import {
@@ -80,14 +79,12 @@ export function CheckoutClient({
   const [priceSnapshots, setPriceSnapshots] = useState<Record<string, number>>(
     () => extractPriceSnapshots(initialPreparation)
   );
-  const [collectionNotes, setCollectionNotes] = useState<
-    Record<string, string>
-  >({});
   const [refreshMessage, setRefreshMessage] = useState<{
     type: "success" | "error";
     text: string;
   } | null>(null);
   const [isRefreshing, startRefreshTransition] = useTransition();
+
   const reviewedCartItemIds = Array.from(
     new Set(
       preparation.sellerOrders.flatMap((order) =>
@@ -152,7 +149,8 @@ export function CheckoutClient({
     try {
       if (!keyBySelectionRef.current[selectionSignature]) {
         keyBySelectionRef.current[selectionSignature] =
-          typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          typeof crypto !== "undefined" &&
+          typeof crypto.randomUUID === "function"
             ? `cart-${crypto.randomUUID()}`
             : `cart-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
       }
@@ -179,7 +177,8 @@ export function CheckoutClient({
 
       if (!res.ok || !res.billUrl) {
         setPaymentError(
-          res.error || "Could not start ToyyibPay FPX checkout. Please try again."
+          res.error ||
+            "Could not start ToyyibPay FPX checkout. Please try again."
         );
         return;
       }
@@ -259,7 +258,7 @@ export function CheckoutClient({
 
   if (preparation.totalRowCount === 0) {
     return (
-      <section className="rounded-2xl border border-[#E6E3EE] bg-white px-6 py-12 text-center sm:py-16">
+      <section className="rounded-2xl border border-[#E2E0EB] bg-white px-6 py-12 text-center sm:py-16">
         <h2 className="text-lg font-bold text-[#14121A]">
           No items ready for checkout
         </h2>
@@ -270,13 +269,13 @@ export function CheckoutClient({
         <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
           <Link
             href="/marketplace"
-            className="inline-flex items-center rounded-xl bg-[#4E2A84] px-5 py-2.5 text-sm font-bold text-white transition hover:bg-[#3F216B]"
+            className="inline-flex items-center rounded-xl bg-[#4E2A84] px-5 py-2.5 text-sm font-bold text-white transition hover:bg-[#381C63]"
           >
             Browse Marketplace
           </Link>
           <Link
             href="/cart"
-            className="inline-flex items-center rounded-xl border border-[#E6E3EE] bg-white px-4 py-2.5 text-sm font-semibold text-[#14121A] transition hover:border-[#4E2A84] hover:text-[#4E2A84]"
+            className="inline-flex items-center rounded-xl border border-[#E2E0EB] bg-white px-4 py-2.5 text-sm font-semibold text-[#14121A] transition hover:border-[#4E2A84] hover:text-[#4E2A84]"
           >
             Return to Cart
           </Link>
@@ -285,38 +284,19 @@ export function CheckoutClient({
     );
   }
 
+  const isRedirectingToFpx = Boolean(readyCheckout?.checkoutSessionId);
+  const totalPayableSen =
+    preparation.itemsSubtotalSen > 0
+      ? preparation.itemsSubtotalSen + TOYYIBPAY_FPX_FEE_SEN
+      : 0;
+
   return (
     <div className="space-y-6">
-      {/* Compact Plain-Text Checkout Step Indicator */}
-      <nav
-        aria-label="Checkout progress"
-        className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-2xl border border-[#E6E3EE] bg-white px-5 py-3.5 text-xs font-semibold"
-      >
-        <Link
-          href="/cart"
-          className="text-[#008285] transition hover:underline"
-        >
-          1. Shopping Cart
-        </Link>
-        <span className="text-[#C7C3D4]" aria-hidden="true">
-          /
-        </span>
-        <span className="font-bold text-[#4E2A84]" aria-current="step">
-          2. Review &amp; Campus Collection
-        </span>
-        <span className="text-[#C7C3D4]" aria-hidden="true">
-          /
-        </span>
-        <span className="text-[#4E2A84] font-semibold">
-          3. ToyyibPay Sandbox FPX
-        </span>
-      </nav>
-
       {/* Single Consolidated Bill Redirect Banner (fallback if browser pauses redirect) */}
       {readyCheckout?.checkoutSessionId ? (
         <section
           aria-label="ToyyibPay FPX payment bill ready"
-          className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#4E2A84]/25 bg-white p-5 sm:p-6"
+          className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#4E2A84]/25 bg-[#F8F5FD] p-5 sm:p-6"
         >
           <div>
             <p className="text-xs font-bold uppercase tracking-wider text-[#4E2A84]">
@@ -329,14 +309,14 @@ export function CheckoutClient({
                 : "RM 0.00"}
               )...
             </h2>
-            <p className="mt-1 text-xs text-[#6B6779]">
+            <p className="mt-1 text-xs text-[#4A4656]">
               One consolidated FPX payment covers all seller orders in this
               checkout with a single RM 1.00 FPX fee.
             </p>
           </div>
           <Link
             href={`/orders/checkout/${readyCheckout.checkoutSessionId}`}
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-[#4E2A84] px-4 py-2.5 text-xs font-bold text-white transition hover:bg-[#3F216B]"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-[#4E2A84] px-4 py-2.5 text-xs font-bold text-white transition hover:bg-[#381C63]"
           >
             View Payment Details
           </Link>
@@ -347,7 +327,7 @@ export function CheckoutClient({
       {preparation.blockingReasons.length > 0 ? (
         <section
           role="alert"
-          className="rounded-2xl border border-[#E6E3EE] bg-white p-5"
+          className="rounded-2xl border border-[#F5C2C0] bg-[#FFF8F8] p-5"
         >
           <div className="flex items-start gap-3">
             <AlertCircle
@@ -356,17 +336,17 @@ export function CheckoutClient({
             />
             <div className="min-w-0 flex-1">
               <h2 className="text-sm font-bold text-[#B42318]">
-                Checkout blocked until issues are resolved
+                Checkout paused until issues are resolved
               </h2>
-              <ul className="mt-1.5 list-disc space-y-1 pl-4 text-sm text-[#3E3A4A]">
+              <ul className="mt-1.5 list-disc space-y-1 pl-4 text-xs font-medium text-[#4A4656] sm:text-sm">
                 {preparation.blockingReasons.map((reason) => (
                   <li key={reason}>{reason}</li>
                 ))}
               </ul>
-              <div className="mt-4 flex flex-wrap items-center gap-3">
+              <div className="mt-4 flex flex-wrap items-center gap-2.5">
                 <Link
                   href="/cart"
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#4E2A84] px-4 py-2 text-xs font-bold text-white transition hover:bg-[#3F216B]"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#4E2A84] px-4 py-2 text-xs font-bold text-white transition hover:bg-[#381C63]"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Return to Cart to Fix</span>
@@ -377,7 +357,7 @@ export function CheckoutClient({
                     type="button"
                     disabled={isRefreshing}
                     onClick={handleAcknowledgePriceUpdates}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-[#4E2A84] bg-white px-4 py-2 text-xs font-bold text-[#4E2A84] transition hover:bg-[#FAF8FD] disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[#4E2A84] bg-white px-4 py-2 text-xs font-bold text-[#4E2A84] transition hover:bg-[#F8F5FD] disabled:opacity-50"
                   >
                     <Check className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Accept Updated Prices</span>
@@ -391,121 +371,187 @@ export function CheckoutClient({
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start lg:gap-8">
         {/* Main Left Column */}
-        <div className="space-y-6 lg:col-span-8">
-          {/* Buyer Verification & Campus Collection Overview */}
-          <section className="rounded-2xl border border-[#E6E3EE] bg-white p-5 sm:p-6">
-            <div className="flex items-center gap-2">
-              <User
-                className="h-4 w-4 text-[#4E2A84]"
+        <div className="space-y-5 lg:col-span-8">
+          {/* Option 2: White Card Stepper Strip (Icons + Buy-U Teal for passed, Purple for active, Gray for upcoming) */}
+          <nav
+            aria-label="Checkout progress"
+            className="rounded-2xl border border-[#E2E0EB] bg-white px-4 py-3.5 sm:px-6"
+          >
+            <ol className="flex items-center justify-between gap-2 sm:gap-3">
+              {/* Step 1: Shopping Cart (Passed = Teal + Tick) */}
+              <li className="shrink-0">
+                <Link
+                  href="/cart"
+                  className="group inline-flex items-center gap-2 focus:outline-none"
+                >
+                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#008285] text-white transition group-hover:bg-[#006B6E]">
+                    <Check
+                      className="h-4 w-4 stroke-[2.75]"
+                      aria-hidden="true"
+                    />
+                  </span>
+                  <span className="text-xs font-bold text-[#008285] group-hover:underline sm:text-sm">
+                    Cart
+                  </span>
+                </Link>
+              </li>
+
+              {/* Connector 1 -> 2 (Passed = Teal) */}
+              <li
                 aria-hidden="true"
+                className="h-[2.5px] flex-1 rounded-full bg-[#008285]"
               />
-              <h2 className="text-base font-bold text-[#14121A]">
-                Buyer &amp; Campus Collection
-              </h2>
+
+              {/* Step 2: Review & Pickup (Current = Purple + Icon, Passed = Teal + Tick) */}
+              <li
+                className="inline-flex shrink-0 items-center gap-2"
+                aria-current={isRedirectingToFpx ? undefined : "step"}
+              >
+                <span
+                  className={`flex h-8 w-8 items-center justify-center rounded-full ${
+                    isRedirectingToFpx
+                      ? "bg-[#008285] text-white"
+                      : "bg-[#4E2A84] text-white ring-4 ring-[#4E2A84]/15"
+                  }`}
+                >
+                  {isRedirectingToFpx ? (
+                    <Check
+                      className="h-4 w-4 stroke-[2.75]"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <ClipboardCheck className="h-4 w-4" aria-hidden="true" />
+                  )}
+                </span>
+                <span
+                  className={`text-xs font-bold sm:text-sm ${
+                    isRedirectingToFpx ? "text-[#008285]" : "text-[#14121A]"
+                  }`}
+                >
+                  Review &amp; Pickup
+                </span>
+              </li>
+
+              {/* Connector 2 -> 3 (Upcoming = Gray, Passed = Teal) */}
+              <li
+                aria-hidden="true"
+                className={`h-[2.5px] flex-1 rounded-full ${
+                  isRedirectingToFpx ? "bg-[#008285]" : "bg-[#D8D5E2]"
+                }`}
+              />
+
+              {/* Step 3: FPX Payment (Upcoming = Gray, Active = Purple) */}
+              <li
+                className="inline-flex shrink-0 items-center gap-2"
+                aria-current={isRedirectingToFpx ? "step" : undefined}
+              >
+                <span
+                  className={`flex h-8 w-8 items-center justify-center rounded-full ${
+                    isRedirectingToFpx
+                      ? "bg-[#4E2A84] text-white ring-4 ring-[#4E2A84]/15"
+                      : "bg-[#ECE9F4] text-[#6B6779]"
+                  }`}
+                >
+                  <Landmark className="h-4 w-4" aria-hidden="true" />
+                </span>
+                <span
+                  className={`text-xs sm:text-sm ${
+                    isRedirectingToFpx
+                      ? "font-bold text-[#14121A]"
+                      : "font-semibold text-[#6B6779]"
+                  }`}
+                >
+                  FPX
+                </span>
+              </li>
+            </ol>
+          </nav>
+
+          {/* Compact Buyer & Campus Collection Bar */}
+          <section
+            aria-label="Buyer and campus collection details"
+            className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#E2E0EB] bg-white px-5 py-4"
+          >
+            <div className="flex min-w-0 items-center gap-3.5">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#EFEBF7] text-xs font-extrabold text-[#4E2A84]">
+                {getInitials(buyer.displayName)}
+              </div>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                  <p className="truncate text-sm font-bold text-[#14121A]">
+                    {buyer.displayName}
+                  </p>
+                  <span className="text-[#C7C3D4]" aria-hidden="true">
+                    &middot;
+                  </span>
+                  <p className="truncate text-xs font-medium text-[#6B6779]">
+                    {buyer.email}
+                  </p>
+                </div>
+                <div className="mt-1 flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center rounded-full bg-[#E8F6F6] px-2.5 py-0.5 text-[11px] font-bold text-[#008285]">
+                    {buyer.roleLabel}
+                    {buyer.faculty ? ` · ${buyer.faculty}` : ""}
+                  </span>
+                </div>
+              </div>
             </div>
 
-            <dl className="mt-4 grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
-              <div>
-                <dt className="text-xs font-medium text-[#6B6779]">
-                  Verified Buyer
-                </dt>
-                <dd className="mt-0.5 font-semibold text-[#14121A]">
-                  {buyer.displayName}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-xs font-medium text-[#6B6779]">
-                  UMS Account
-                </dt>
-                <dd className="mt-0.5 break-all font-semibold text-[#14121A]">
-                  {buyer.email}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-xs font-medium text-[#6B6779]">
-                  Campus Role
-                </dt>
-                <dd className="mt-0.5 font-semibold text-[#008285]">
-                  {buyer.roleLabel}
-                  {buyer.faculty ? ` · ${buyer.faculty}` : ""}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-xs font-medium text-[#6B6779]">
-                  Fulfilment Method
-                </dt>
-                <dd className="mt-0.5 font-semibold text-[#14121A]">
-                  On-Campus Collection (UMSKAL)
-                </dd>
-              </div>
-            </dl>
-
-            <p className="mt-4 border-t border-[#ECEAF3] pt-3 text-xs leading-relaxed text-[#6B6779]">
-              Buy-U uses campus-based pickup at each seller&apos;s listed UMSKAL
-              collection area. No courier shipping address or extra personal
-              details are required.
-            </p>
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-[#F5F2FB] px-3 py-1.5 text-xs font-semibold text-[#4E2A84]">
+              <MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>On-Campus Pickup (UMSKAL)</span>
+            </div>
           </section>
 
           {/* Per-Seller Order Breakdowns */}
-          <div className="space-y-5">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h2 className="text-base font-bold text-[#14121A]">
-                Seller Order Breakdown ({preparation.sellerOrderCount}{" "}
-                {preparation.sellerOrderCount === 1
-                  ? "seller order"
-                  : "separate seller orders"}
-                )
-              </h2>
-              {preparation.sellerOrderCount > 1 ? (
+          <div className="space-y-4">
+            {preparation.sellerOrderCount > 1 ? (
+              <div className="flex flex-wrap items-baseline justify-between gap-2 px-1">
+                <h2 className="text-sm font-bold text-[#14121A]">
+                  Seller Orders ({preparation.sellerOrderCount} separate orders)
+                </h2>
                 <p className="text-xs font-medium text-[#6B6779]">
-                  Each seller fulfils and hands over their order separately.
+                  Each seller hands over their order separately with its own
+                  pickup PIN.
                 </p>
-              ) : null}
-            </div>
+              </div>
+            ) : null}
 
             {preparation.sellerOrders.map((order) => (
               <section
                 key={order.sellerId}
                 aria-label={`Seller order ${order.orderIndex}: ${order.sellerName}`}
-                className="overflow-hidden rounded-2xl border border-[#E6E3EE] bg-white"
+                className="overflow-hidden rounded-2xl border border-[#E2E0EB] bg-white"
               >
                 {/* Seller Order Header */}
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#ECEAF3] px-5 py-4">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E5DFF2] bg-[#F4F0FA] px-5 py-4">
                   <div className="flex min-w-0 items-center gap-3">
                     {order.sellerLogoUrl ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
                         src={order.sellerLogoUrl}
                         alt={order.sellerName}
-                        className="h-9 w-9 shrink-0 rounded-xl border border-[#E6E3EE] object-cover"
+                        className="h-10 w-10 shrink-0 rounded-full border border-white bg-white object-cover shadow-xs"
                       />
                     ) : (
-                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#4E2A84] text-xs font-bold text-white">
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#4E2A84] text-xs font-bold text-white">
                         {getInitials(order.sellerName)}
                       </div>
                     )}
 
                     <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                        <span className="text-xs font-bold uppercase tracking-wider text-[#4E2A84]">
-                          Order {order.orderIndex} of{" "}
-                          {preparation.sellerOrderCount}
-                        </span>
-                        <span className="text-[#C7C3D4]" aria-hidden="true">
-                          &middot;
-                        </span>
-                        <Store
-                          className="h-3.5 w-3.5 shrink-0 text-[#4E2A84]"
-                          aria-hidden="true"
-                        />
+                      <div className="flex flex-wrap items-center gap-2">
                         <h3 className="truncate text-sm font-bold text-[#14121A]">
                           {order.sellerName}
                         </h3>
+                        <span className="inline-flex items-center rounded-full border border-[#E5DFF2] bg-white px-2.5 py-0.5 text-[11px] font-semibold text-[#4E2A84]">
+                          Order {order.orderIndex} of{" "}
+                          {preparation.sellerOrderCount}
+                        </span>
                       </div>
-                      <p className="flex flex-wrap items-center gap-1.5 text-xs text-[#6B6779]">
+                      <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-[#4A4656]">
                         <ShieldCheck
-                          className="h-3 w-3 shrink-0 text-[#00A3A6]"
+                          className="h-3.5 w-3.5 shrink-0 text-[#008285]"
                           aria-hidden="true"
                         />
                         <span>{order.sellerBadge}</span>
@@ -521,16 +567,12 @@ export function CheckoutClient({
                     </div>
                   </div>
 
-                  <div className="text-right">
-                    <p
-                      className={`text-xs font-bold ${
-                        order.readyForPayment
-                          ? "text-[#008285]"
-                          : "text-[#B42318]"
-                      }`}
-                    >
-                      {order.readyForPayment ? "Ready" : "Action Needed"}
-                    </p>
+                  <div className="flex items-center gap-3">
+                    {!order.readyForPayment ? (
+                      <span className="inline-flex items-center rounded-full bg-[#FEF2F2] px-2.5 py-1 text-xs font-bold text-[#B42318]">
+                        Action Needed
+                      </span>
+                    ) : null}
                     <p className="text-base font-extrabold text-[#4E2A84]">
                       {order.subtotalSen > 0
                         ? formatSenToRm(order.subtotalSen)
@@ -541,13 +583,13 @@ export function CheckoutClient({
 
                 {/* Campus Collection Areas Strip */}
                 {order.collectionAreas.length > 0 ? (
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-[#F1EFF6] bg-[#FAF9FC] px-5 py-2.5 text-xs text-[#3E3A4A]">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-[#ECEAF3] bg-[#FAF9FD] px-5 py-2.5 text-xs text-[#4A4656]">
                     <MapPin
                       className="h-3.5 w-3.5 shrink-0 text-[#4E2A84]"
                       aria-hidden="true"
                     />
                     <span className="font-semibold text-[#14121A]">
-                      Campus Collection:
+                      Collection at
                     </span>
                     <span>{order.collectionAreas.join(", ")}</span>
                   </div>
@@ -564,18 +606,18 @@ export function CheckoutClient({
                       <li
                         key={item.id}
                         className={`p-4 sm:px-5 ${
-                          !line.isCheckoutEligible ? "bg-[#FCFBFD]" : "bg-white"
+                          !line.isCheckoutEligible ? "bg-[#FFFBFB]" : "bg-white"
                         }`}
                       >
-                        <div className="flex items-start gap-3.5">
-                          <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-[#E6E3EE] bg-[#F7F6FA]">
+                        <div className="flex items-start gap-4">
+                          <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-[#E2E0EB] bg-[#F7F7F9] sm:h-[72px] sm:w-[72px]">
                             {item.imageUrl ? (
                               // eslint-disable-next-line @next/next/no-img-element
                               <img
                                 src={item.imageUrl}
                                 alt={item.title}
-                                className={`h-full w-full object-cover ${
-                                  !line.isCheckoutEligible ? "opacity-60" : ""
+                                className={`h-full w-full object-contain p-1 ${
+                                  !line.isCheckoutEligible ? "opacity-55" : ""
                                 }`}
                               />
                             ) : (
@@ -588,32 +630,55 @@ export function CheckoutClient({
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-start justify-between gap-2">
                               <div className="min-w-0">
-                                <div className="flex flex-wrap items-center gap-1.5">
+                                <div className="flex flex-wrap items-center gap-2">
                                   <p className="text-sm font-bold text-[#14121A]">
                                     {item.title}
                                   </p>
+                                  {item.variantLabel ? (
+                                    <span className="inline-flex items-center rounded-md bg-[#F3F1F8] px-2 py-0.5 text-[11px] font-semibold text-[#4A4656]">
+                                      {item.variantLabel}
+                                    </span>
+                                  ) : null}
                                   {item.isService ? (
                                     <span className="inline-flex items-center rounded-full bg-[#F3ECFC] px-2 py-0.5 text-[11px] font-bold text-[#4E2A84]">
                                       Service
                                     </span>
                                   ) : null}
                                 </div>
-                                {item.variantLabel ? (
-                                  <p className="mt-0.5 text-xs font-medium text-[#4A4656]">
-                                    Option: {item.variantLabel}
-                                  </p>
-                                ) : null}
-                                <p className="mt-1 text-xs text-[#6B6779]">
-                                  Qty {item.quantity} &times;{" "}
-                                  {item.unitPriceSen > 0
-                                    ? formatSenToRm(item.unitPriceSen)
-                                    : "—"}
-                                  {item.isService && item.serviceMode
-                                    ? ` · ${formatServiceModeLabel(item.serviceMode)}`
-                                    : ""}
-                                  {item.campusArea
-                                    ? ` · ${item.campusArea}`
-                                    : ""}
+
+                                <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-[#6B6779]">
+                                  <span>
+                                    Qty {item.quantity} &times;{" "}
+                                    {item.unitPriceSen > 0
+                                      ? formatSenToRm(item.unitPriceSen)
+                                      : "—"}
+                                  </span>
+                                  {item.isService && item.serviceMode ? (
+                                    <>
+                                      <span aria-hidden="true">&middot;</span>
+                                      <span>
+                                        {formatServiceModeLabel(
+                                          item.serviceMode
+                                        )}
+                                      </span>
+                                    </>
+                                  ) : null}
+                                  {item.campusArea ? (
+                                    <>
+                                      <span aria-hidden="true">&middot;</span>
+                                      <span>{item.campusArea}</span>
+                                    </>
+                                  ) : null}
+                                  {!line.checkoutBlockedReason ? (
+                                    <>
+                                      <span aria-hidden="true">&middot;</span>
+                                      <span className="font-semibold text-[#008285]">
+                                        {item.isService
+                                          ? "Available"
+                                          : `${item.availableStock} in stock`}
+                                      </span>
+                                    </>
+                                  ) : null}
                                 </p>
                               </div>
 
@@ -634,28 +699,28 @@ export function CheckoutClient({
                               </p>
                             </div>
 
-                            {/* Price Change Notice */}
+                            {/* Conditional Price Change Notice */}
                             {line.priceChanged &&
                             line.previousPriceSen !== null ? (
-                              <p className="mt-1.5 text-xs font-semibold text-[#1D70B8]">
-                                Price updated from{" "}
-                                {formatSenToRm(line.previousPriceSen)} to{" "}
-                                {formatSenToRm(item.unitPriceSen)}.
-                              </p>
+                              <div className="mt-2 inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-2.5 py-1 text-xs font-semibold text-[#1D4ED8]">
+                                <span>
+                                  Price updated from{" "}
+                                  {formatSenToRm(line.previousPriceSen)} to{" "}
+                                  {formatSenToRm(item.unitPriceSen)}
+                                </span>
+                              </div>
                             ) : null}
 
-                            {/* Blocking Reason */}
+                            {/* Conditional Blocking Reason */}
                             {line.checkoutBlockedReason ? (
-                              <p className="mt-1.5 text-xs font-semibold text-[#B42318]">
-                                {line.checkoutBlockedReason}
-                              </p>
-                            ) : (
-                              <p className="mt-1 text-xs font-semibold text-[#008285]">
-                                {item.isService
-                                  ? "Service available for purchase"
-                                  : `In stock (${item.availableStock} available)`}
-                              </p>
-                            )}
+                              <div className="mt-2 inline-flex items-start gap-1.5 rounded-lg border border-[#F5C2C0] bg-[#FEF2F2] px-2.5 py-1 text-xs font-semibold text-[#B42318]">
+                                <AlertCircle
+                                  className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                                  aria-hidden="true"
+                                />
+                                <span>{line.checkoutBlockedReason}</span>
+                              </div>
+                            ) : null}
 
                             {item.isService &&
                             line.isCheckoutEligible &&
@@ -671,11 +736,19 @@ export function CheckoutClient({
                               />
                             ) : null}
 
-                            {/* Food / Pickup Instructions (only when present) */}
+                            {/* Conditional Food / Pickup Instructions */}
                             {item.isFood &&
-                            (pickupStart || item.pickupNote || item.foodNotes) ? (
-                              <div className="mt-2.5 space-y-1 border-t border-[#F1EFF6] pt-2 text-xs text-[#4A4656]">
-                                {item.preorderCloseAt && <p>Order by {formatFoodDate(item.preorderCloseAt)}</p>}
+                            (item.preorderCloseAt ||
+                              pickupStart ||
+                              item.pickupNote ||
+                              item.foodNotes) ? (
+                              <div className="mt-2.5 space-y-1 rounded-xl border border-[#ECEAF3] bg-[#F8F7FC] px-3 py-2 text-xs text-[#4A4656]">
+                                {item.preorderCloseAt ? (
+                                  <p className="font-medium text-[#4E2A84]">
+                                    Order by{" "}
+                                    {formatFoodDate(item.preorderCloseAt)}
+                                  </p>
+                                ) : null}
                                 {pickupStart ? (
                                   <p className="flex items-center gap-1.5">
                                     <Clock
@@ -684,7 +757,7 @@ export function CheckoutClient({
                                     />
                                     <span>
                                       <strong className="font-semibold text-[#14121A]">
-                                        Pickup Window:
+                                        Pickup:
                                       </strong>{" "}
                                       {pickupStart}
                                       {pickupEnd ? ` – ${pickupEnd}` : ""}
@@ -694,7 +767,7 @@ export function CheckoutClient({
                                 {item.pickupNote ? (
                                   <p>
                                     <strong className="font-semibold text-[#14121A]">
-                                      Pickup Instructions:
+                                      Instructions:
                                     </strong>{" "}
                                     {item.pickupNote}
                                   </p>
@@ -721,115 +794,32 @@ export function CheckoutClient({
                     );
                   })}
                 </ul>
-
-                {/* Optional Per-Seller Collection Note (Preview Only — No DB Write) */}
-                <div className="border-t border-[#ECEAF3] px-5 py-4">
-                  <label
-                    htmlFor={`collection-note-${order.sellerId}`}
-                    className="block text-xs font-semibold text-[#14121A]"
-                  >
-                    Optional Collection Note for {order.sellerName}
-                  </label>
-                  <textarea
-                    id={`collection-note-${order.sellerId}`}
-                    rows={2}
-                    maxLength={240}
-                    value={collectionNotes[order.sellerId] ?? ""}
-                    onChange={(e) =>
-                      setCollectionNotes((prev) => ({
-                        ...prev,
-                        [order.sellerId]: e.target.value,
-                      }))
-                    }
-                    placeholder="Optional preferred campus pickup time or landmark note (e.g., after 2 PM class at Cafe UMSKAL)"
-                    className="mt-1.5 w-full rounded-xl border border-[#DCD9E6] bg-white px-3 py-2 text-xs text-[#14121A] placeholder:text-[#7A7588] focus:border-[#4E2A84] focus:outline-none"
-                  />
-                  <p className="mt-1 text-[11px] text-[#6B6779]">
-                    Draft note only — submitted when payment integration opens.
-                  </p>
-                </div>
               </section>
             ))}
           </div>
-
-          {/* ToyyibPay Sandbox FPX Payment Section */}
-          <section className="rounded-2xl border border-[#E6E3EE] bg-white p-5 sm:p-6">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Landmark
-                  className="h-4 w-4 text-[#4E2A84]"
-                  aria-hidden="true"
-                />
-                <h2 className="text-base font-bold text-[#14121A]">
-                  Payment Method — ToyyibPay FPX (Sandbox)
-                </h2>
-              </div>
-              <span className="text-xs font-bold text-[#008285]">
-                Server-Verified FPX Online Banking
-              </span>
-            </div>
-
-            <p className="mt-3 text-sm leading-relaxed text-[#4A4656]">
-              Pay once via Malaysian FPX online banking on ToyyibPay Sandbox for
-              all sellers in this checkout. Clicking Pay Now reserves your items
-              for 15 minutes with a single RM 1.00 FPX fee.
-            </p>
-
-            <p className="mt-2 text-xs text-[#6B6779]">
-              Payment confirmation is verified server-to-server with ToyyibPay
-              before all seller orders are marked Paid and each seller order
-              receives its own private campus pickup PIN.
-            </p>
-
-            {paymentError ? (
-              <p
-                role="alert"
-                className="mt-3 flex items-start gap-1.5 text-xs font-semibold text-[#B42318]"
-              >
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>{paymentError}</span>
-              </p>
-            ) : null}
-
-            <div className="mt-4">
-              <button
-                type="button"
-                disabled={!preparation.canProceedToPayment || isPaying || isRefreshing}
-                onClick={handleStartToyyibPayCheckout}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#4E2A84] px-5 py-3 text-sm font-bold text-white transition hover:bg-[#3F216B] disabled:cursor-not-allowed disabled:bg-[#C9C4D6] sm:w-auto"
-              >
-                {isPaying ? (
-                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                ) : (
-                  <ExternalLink className="h-4 w-4" aria-hidden="true" />
-                )}
-                <span>
-                  {isPaying
-                    ? "Creating ToyyibPay Bill..."
-                    : "Pay with ToyyibPay FPX"}
-                </span>
-              </button>
-            </div>
-          </section>
         </div>
 
-        {/* Sticky Right Column: Overall Order Summary */}
+        {/* Sticky Right Column: Unified Payment Summary */}
         <aside
-          aria-label="Checkout order summary"
-          className="rounded-2xl border border-[#E6E3EE] bg-white p-6 lg:sticky lg:top-20 lg:col-span-4"
+          aria-label="Checkout payment summary"
+          className="rounded-2xl border border-[#E2E0EB] bg-white p-6 lg:sticky lg:top-20 lg:col-span-4"
         >
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-base font-bold text-[#14121A]">
-              Order Summary
+              Payment Summary
             </h2>
             <button
               type="button"
               disabled={isRefreshing}
               onClick={handleRevalidate}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-[#4E2A84] transition hover:underline disabled:opacity-50"
+              aria-label="Refresh live stock and prices"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#F7F7F9] px-2.5 py-1.5 text-xs font-semibold text-[#4E2A84] transition hover:bg-[#EFEBF7] disabled:opacity-50"
             >
               {isRefreshing ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                <Loader2
+                  className="h-3.5 w-3.5 animate-spin"
+                  aria-hidden="true"
+                />
               ) : (
                 <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
               )}
@@ -840,70 +830,97 @@ export function CheckoutClient({
           {refreshMessage ? (
             <p
               role={refreshMessage.type === "error" ? "alert" : "status"}
-              className={`mt-2 text-xs font-semibold ${
+              className={`mt-3 rounded-xl border px-3 py-2 text-xs font-semibold ${
                 refreshMessage.type === "error"
-                  ? "text-[#B42318]"
-                  : "text-[#008285]"
+                  ? "border-[#F5C2C0] bg-[#FEF2F2] text-[#B42318]"
+                  : "border-[#B8E6E6] bg-[#EFFBFB] text-[#008285]"
               }`}
             >
               {refreshMessage.text}
             </p>
           ) : null}
 
+          {/* Embedded Payment Method Box */}
+          <div className="mt-4 rounded-xl border border-[#E6E3EE] bg-[#F8F7FC] p-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Landmark
+                  className="h-4 w-4 shrink-0 text-[#4E2A84]"
+                  aria-hidden="true"
+                />
+                <span className="text-xs font-bold text-[#14121A]">
+                  ToyyibPay FPX (Sandbox)
+                </span>
+              </div>
+              <span className="inline-flex items-center rounded-full bg-[#E8F6F6] px-2 py-0.5 text-[10px] font-bold text-[#008285]">
+                Verified
+              </span>
+            </div>
+            <p className="mt-1.5 text-[11px] leading-relaxed text-[#6B6779]">
+              15-min stock hold &middot; Server-verified FPX &middot; Private
+              campus pickup PIN issued after payment.
+            </p>
+          </div>
+
           <dl className="mt-4 space-y-2.5 border-y border-[#ECEAF3] py-4 text-sm">
-            <div className="flex items-center justify-between gap-2">
-              <dt className="text-[#6B6779]">Seller Orders</dt>
-              <dd className="font-semibold text-[#14121A]">
-                {preparation.sellerOrderCount}
-              </dd>
-            </div>
-            <div className="flex items-center justify-between gap-2">
-              <dt className="text-[#6B6779]">Eligible Items</dt>
-              <dd className="font-semibold text-[#14121A]">
-                {preparation.validQuantity}
-              </dd>
-            </div>
-            {preparation.invalidRowCount > 0 ? (
+            {preparation.sellerOrderCount > 1 ? (
               <div className="flex items-center justify-between gap-2">
-                <dt className="text-[#B42318]">Blocked Items</dt>
-                <dd className="font-bold text-[#B42318]">
-                  {preparation.invalidRowCount}
+                <dt className="text-[#6B6779]">Seller Orders</dt>
+                <dd className="font-semibold text-[#14121A]">
+                  {preparation.sellerOrderCount}
                 </dd>
               </div>
             ) : null}
             <div className="flex items-center justify-between gap-2">
-              <dt className="text-[#6B6779]">Items Subtotal</dt>
+              <dt className="text-[#6B6779]">
+                Items ({preparation.validQuantity})
+              </dt>
               <dd className="font-semibold text-[#14121A]">
                 {preparation.itemsSubtotalSen > 0
                   ? formatSenToRm(preparation.itemsSubtotalSen)
                   : "RM 0.00"}
               </dd>
             </div>
+            {preparation.invalidRowCount > 0 ? (
+              <div className="flex items-center justify-between gap-2">
+                <dt className="font-medium text-[#B42318]">Blocked Items</dt>
+                <dd className="font-bold text-[#B42318]">
+                  {preparation.invalidRowCount}
+                </dd>
+              </div>
+            ) : null}
             <div className="flex items-center justify-between gap-2">
-              <dt className="text-[#6B6779]">
-                ToyyibPay FPX Fee (once per checkout)
-              </dt>
+              <dt className="text-[#6B6779]">ToyyibPay FPX Fee</dt>
               <dd className="font-semibold text-[#14121A]">
                 {preparation.itemsSubtotalSen > 0
                   ? formatSenToRm(TOYYIBPAY_FPX_FEE_SEN)
                   : "RM 0.00"}
               </dd>
             </div>
-            <div className="flex items-baseline justify-between gap-2 border-t border-[#F1EFF6] pt-2.5">
+            <div className="flex items-baseline justify-between gap-2 border-t border-[#F1EFF6] pt-3">
               <dt className="text-sm font-bold text-[#14121A]">
                 Total Payable
               </dt>
               <dd className="text-2xl font-extrabold tracking-tight text-[#4E2A84]">
-                {preparation.itemsSubtotalSen > 0
-                  ? formatSenToRm(
-                      preparation.itemsSubtotalSen + TOYYIBPAY_FPX_FEE_SEN
-                    )
-                  : "RM 0.00"}
+                {totalPayableSen > 0 ? formatSenToRm(totalPayableSen) : "RM 0.00"}
               </dd>
             </div>
           </dl>
 
-          <div className="mt-5 space-y-3">
+          {paymentError ? (
+            <p
+              role="alert"
+              className="mt-3 flex items-start gap-1.5 rounded-xl border border-[#F5C2C0] bg-[#FEF2F2] px-3 py-2 text-xs font-semibold text-[#B42318]"
+            >
+              <AlertCircle
+                className="mt-0.5 h-4 w-4 shrink-0"
+                aria-hidden="true"
+              />
+              <span>{paymentError}</span>
+            </p>
+          ) : null}
+
+          <div className="mt-4 space-y-2.5">
             <button
               type="button"
               disabled={
@@ -914,7 +931,7 @@ export function CheckoutClient({
                 anyAttachmentFailed
               }
               onClick={handleStartToyyibPayCheckout}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#4E2A84] px-5 py-3 text-sm font-bold text-white transition hover:bg-[#3F216B] disabled:cursor-not-allowed disabled:bg-[#C9C4D6]"
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#4E2A84] px-5 py-3 text-sm font-bold text-white transition hover:bg-[#381C63] disabled:cursor-not-allowed disabled:bg-[#C9C4D6]"
             >
               {isPaying || anyAttachmentBusy ? (
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -927,20 +944,24 @@ export function CheckoutClient({
                     : anyAttachmentFailed
                       ? "Fix or Remove Failed Uploads"
                       : preparation.canProceedToPayment
-                        ? `Pay Now · ${formatSenToRm(preparation.itemsSubtotalSen + TOYYIBPAY_FPX_FEE_SEN)}`
+                        ? `Pay Now · ${formatSenToRm(totalPayableSen)}`
                         : "Resolve Issues Before Payment"}
               </span>
+              {!isPaying &&
+              !anyAttachmentBusy &&
+              !anyAttachmentFailed &&
+              preparation.canProceedToPayment ? (
+                <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              ) : null}
             </button>
 
-            <p className="text-xs leading-relaxed text-[#6B6779]">
-              RM 1.00 ToyyibPay FPX fee is charged once per checkout regardless
-              of seller count. Buy-U&apos;s 2% platform commission is deducted
-              from each seller&apos;s subtotal at no extra cost to buyers.
+            <p className="text-center text-[11px] leading-relaxed text-[#6B6779]">
+              Single RM 1.00 FPX fee per checkout &middot; 0% buyer platform fee
             </p>
 
             <Link
               href="/cart"
-              className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[#E6E3EE] bg-white px-4 py-2.5 text-sm font-semibold text-[#14121A] transition hover:border-[#4E2A84] hover:text-[#4E2A84]"
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[#E2E0EB] bg-white px-4 py-2.5 text-sm font-semibold text-[#14121A] transition hover:border-[#4E2A84] hover:text-[#4E2A84]"
             >
               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
               <span>Return to Cart</span>

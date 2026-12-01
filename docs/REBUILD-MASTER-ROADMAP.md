@@ -94,4 +94,4 @@ The migration adds one private JSONB column to existing messages and excludes it
 
 Campus Food supports acknowledged shelf-stable Packaged Food and single-event Pre-order Food. Food availability is checked at reservation time. Pre-order orders are grouped by seller, collection area, and identical collection window with an independent PIN per child order under one checkout.
 
-**B09 owner acceptance is pending.** See [FOD01–FOD10 and rollback verification](PHASE-10F-ACCEPTANCE.md).
+**B09 owner acceptance is pending.** Phase 10F hardening has passed local production build and database verification. See [FOD01–FOD10 and rollback verification](PHASE-10F-ACCEPTANCE.md).

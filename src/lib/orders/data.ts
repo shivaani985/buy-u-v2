@@ -1,3 +1,4 @@
+import { resolvePublicStorageUrl } from "@/lib/format";
 import { readOrderPages, readOrderRelations } from "@/lib/orders/read";
 import { evaluateBuyerEligibility, type BuyerEligibilityResult } from "@/lib/buyer/validation";
 import {
@@ -30,6 +31,8 @@ export interface BuyerOrderItemView {
   quantity: number;
   imageUrl: string | null;
   isService: boolean;
+  isFood?: boolean;
+  availabilityMode?: string | null;
   serviceMode: string | null;
   pickupNote: string | null;
   pickupWindowStart: string | null;
@@ -55,9 +58,9 @@ export interface BuyerOrderRefundView {
   refundAmountSen: number;
   status: string;
   refundRef: string | null;
-  returnRequired: boolean;
-  returnStatus: string;
-  returnInstructions: string | null;
+
+
+
   completedAt: string | null;
 }
 
@@ -84,6 +87,7 @@ export interface BuyerOrderView {
   checkoutSessionId: string | null;
   sellerId: string;
   sellerName: string;
+  sellerLogoUrl?: string | null;
   buyerDisplayName: string;
   status: string;
   subtotalSen: number;
@@ -96,6 +100,9 @@ export interface BuyerOrderView {
   completedAt: string | null;
   createdAt: string;
   protectionExpiresAt: string | null;
+  disputeSettledAt?: string | null;
+  completionMethod?: string | null;
+  adminFulfilmentVerifiedAt?: string | null;
   paymentVerified: boolean;
   checkout: Omit<BuyerPendingCheckoutView, "orders"> | null;
   latestPayment: BuyerOrderPaymentView | null;
@@ -157,7 +164,7 @@ export async function getBuyerOrdersData(
   let query = supabase
     .from("orders")
     .select(
-      "id,order_code,source,checkout_session_id,seller_id,status,subtotal_sen,fpx_fee_sen,total_paid_sen,collection_area_name,payment_deadline,paid_at,handed_over_at,completed_at,protection_expires_at,created_at"
+      "id,order_code,source,checkout_session_id,seller_id,status,subtotal_sen,fpx_fee_sen,total_paid_sen,collection_area_name,payment_deadline,paid_at,handed_over_at,completed_at,protection_expires_at,dispute_settled_at,completed_method,admin_fulfilment_verified_at,created_at"
     )
     .eq("buyer_id", eligibility.userId)
     .order("created_at", { ascending: false }).order("id", { ascending: false });
@@ -190,6 +197,9 @@ export async function getBuyerOrdersData(
     handed_over_at: string | null;
     completed_at: string | null;
     protection_expires_at: string | null;
+    dispute_settled_at: string | null;
+    completed_method: string | null;
+    admin_fulfilment_verified_at: string | null;
     created_at: string;
   }>;
 
@@ -212,17 +222,17 @@ export async function getBuyerOrdersData(
     await Promise.all([
       readOrderRelations(orderIds, async (batch, start, end) => {
         const res = await supabase.from("order_items")
-          .select("id,order_id,listing_id,variant_id,title_snapshot,variant_snapshot,unit_sen,quantity,image_path,is_service,service_mode,service_requirements,service_attachment_paths,pickup_note,pickup_window_start,pickup_window_end,preorder_close_at")
+          .select("id,order_id,listing_id,variant_id,title_snapshot,variant_snapshot,unit_sen,quantity,image_path,is_food,availability_mode,is_service,service_mode,service_requirements,service_attachment_paths,pickup_note,pickup_window_start,pickup_window_end,preorder_close_at")
           .in("order_id", batch).order("id").range(start, end);
         if (!res.error) return res;
         return supabase.from("order_items")
-          .select("id,order_id,listing_id,title_snapshot,variant_snapshot,unit_sen,quantity,image_path,is_service,service_mode,service_requirements,service_attachment_paths,pickup_note,pickup_window_start")
+          .select("id,order_id,listing_id,title_snapshot,variant_snapshot,unit_sen,quantity,image_path,is_food,availability_mode,is_service,service_mode,service_requirements,service_attachment_paths,pickup_note,pickup_window_start")
           .in("order_id", batch).order("id").range(start, end);
       }),
       readOrderRelations(sellerIds, (batch, start, end) => supabase.from("public_profiles")
         .select("id,display_name").in("id", batch).order("id").range(start, end)),
       readOrderRelations(sellerIds, (batch, start, end) => supabase.from("storefronts")
-        .select("seller_id,shop_name").in("seller_id", batch).order("seller_id").range(start, end)),
+        .select("seller_id,shop_name,logo_path").in("seller_id", batch).order("seller_id").range(start, end)),
       service
         ? readOrderRelations(orderRows.filter((row) => !row.checkout_session_id).map((row) => row.id),
             (batch, start, end) => service.from("payments")
@@ -234,7 +244,7 @@ export async function getBuyerOrdersData(
         .in("id", batch).eq("buyer_id", eligibility.userId).order("id").range(start, end)),
       getLatestDisputesByOrderIds(orderIds),
       readOrderRelations(orderIds, (batch, start, end) => supabase.from("order_refunds")
-        .select("id,order_id,refund_code,refund_type,refund_amount_sen,status,refund_ref,return_required,return_status,return_instructions,completed_at")
+        .select("id,order_id,refund_code,refund_type,refund_amount_sen,status,refund_ref,completed_at")
         .in("order_id", batch).order("created_at", { ascending: false }).order("id").range(start, end)),
       readOrderRelations(orderIds, async (batch, start, end) => {
         const rpcRes = await supabase.rpc("get_my_reviews_for_orders", { p_order_ids: batch })
@@ -311,9 +321,9 @@ export async function getBuyerOrdersData(
       refund_amount_sen: number;
       status: string;
       refund_ref: string | null;
-      return_required: boolean;
-      return_status: string;
-      return_instructions: string | null;
+
+
+
       completed_at: string | null;
     }>) {
       if (!refundByOrder.has(r.order_id)) {
@@ -324,9 +334,9 @@ export async function getBuyerOrdersData(
           refundAmountSen: r.refund_amount_sen,
           status: r.status,
           refundRef: r.refund_ref,
-          returnRequired: r.return_required,
-          returnStatus: r.return_status,
-          returnInstructions: r.return_instructions,
+
+
+
           completedAt: r.completed_at,
         });
       }
@@ -369,6 +379,8 @@ export async function getBuyerOrdersData(
     unit_sen: number;
     quantity: number;
     image_path: string | null;
+    is_food?: boolean | null;
+    availability_mode?: string | null;
     is_service?: boolean | null;
     service_mode?: string | null;
     pickup_note?: string | null;
@@ -426,6 +438,8 @@ export async function getBuyerOrdersData(
       quantity: Number(row.quantity ?? 1),
       imageUrl: resolveOrderItemImageWithContext(row, mediaContext, env.url),
       isService: Boolean(row.is_service),
+      isFood: Boolean(row.is_food),
+      availabilityMode: row.availability_mode ?? null,
       serviceMode: row.service_mode ?? null,
       pickupNote: row.pickup_note ?? null,
       pickupWindowStart: row.pickup_window_start ?? null,
@@ -447,11 +461,15 @@ export async function getBuyerOrdersData(
   }>) {
     if (p.display_name?.trim()) sellerNameMap.set(p.id, p.display_name.trim());
   }
+  const sellerLogoMap = new Map<string, string>();
   for (const s of (storefrontsRes.data ?? []) as Array<{
     seller_id: string;
     shop_name: string | null;
+    logo_path?: string | null;
   }>) {
     if (s.shop_name?.trim()) sellerNameMap.set(s.seller_id, s.shop_name.trim());
+    const logoUrl = resolvePublicStorageUrl("listings", s.logo_path ?? null, env.url);
+    if (logoUrl) sellerLogoMap.set(s.seller_id, logoUrl);
   }
 
   const checkouts = new Map<string, Omit<BuyerPendingCheckoutView, "orders">>();
@@ -505,6 +523,7 @@ export async function getBuyerOrdersData(
       checkoutSessionId: o.checkout_session_id,
       sellerId: o.seller_id,
       sellerName: sellerNameMap.get(o.seller_id) ?? "UMSKAL Seller",
+      sellerLogoUrl: sellerLogoMap.get(o.seller_id) ?? null,
       buyerDisplayName,
       status: o.status,
       subtotalSen: Number(o.subtotal_sen ?? 0),
@@ -517,6 +536,9 @@ export async function getBuyerOrdersData(
       completedAt: o.completed_at,
       createdAt: o.created_at,
       protectionExpiresAt: o.protection_expires_at,
+      disputeSettledAt: o.dispute_settled_at,
+      completionMethod: o.completed_method,
+      adminFulfilmentVerifiedAt: o.admin_fulfilment_verified_at,
       checkout,
       paymentVerified: Boolean(o.paid_at && (o.checkout_session_id
         ? checkout?.status === "paid" && checkout.paymentStatus === "paid" && checkout.paidAt

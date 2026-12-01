@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { PackageSearch } from "lucide-react";
-import { ListingCard } from "@/components/marketplace/ListingCard";
-import { MarketplaceFilterBar } from "@/components/marketplace/MarketplaceFilterBar";
+import { MarketplaceShell } from "@/components/marketplace/MarketplaceShell";
 import { DataSourceBanner } from "@/components/shared/DataSourceBanner";
-import { getCategories, getListings } from "@/lib/catalog";
+import {
+  getCategories,
+  getCollectionAreas,
+  getListings,
+} from "@/lib/catalog";
 import {
   createSupabaseServerClient,
   getSessionSummary,
@@ -14,7 +15,7 @@ import type { ListingType, MarketplaceSort } from "@/types/marketplace";
 export const metadata: Metadata = {
   title: "Marketplace",
   description:
-    "Browse published UMSKAL campus listings, student services, and free share items.",
+    "Buy, sell, and support your campus community — from student businesses and pre-loved items to food and campus services.",
 };
 
 const VALID_TYPES = new Set<ListingType>([
@@ -39,6 +40,10 @@ interface MarketplacePageProps {
     minPrice?: string;
     maxPrice?: string;
     condition?: string;
+    availability?: string;
+    area?: string;
+    minRating?: string;
+    serviceMode?: string;
     inStock?: string;
     sort?: string;
     demo?: string;
@@ -55,17 +60,22 @@ export default async function MarketplacePage({
   const type: ListingType | "all" = VALID_TYPES.has(rawType as ListingType)
     ? (rawType as ListingType)
     : "all";
-  const minPriceStr = typeof params.minPrice === "string" ? params.minPrice : "";
-  const maxPriceStr = typeof params.maxPrice === "string" ? params.maxPrice : "";
-  const minPriceNum =
-    minPriceStr.trim() !== "" && Number.isFinite(Number(minPriceStr))
-      ? Number(minPriceStr)
-      : undefined;
-  const maxPriceNum =
-    maxPriceStr.trim() !== "" && Number.isFinite(Number(maxPriceStr))
-      ? Number(maxPriceStr)
-      : undefined;
+  const minPriceStr =
+    typeof params.minPrice === "string" ? params.minPrice : "";
+  const maxPriceStr =
+    typeof params.maxPrice === "string" ? params.maxPrice : "";
   const condition = typeof params.condition === "string" ? params.condition : "";
+  const rawAvail =
+    typeof params.availability === "string" ? params.availability : "";
+  const availability: "in_stock" | "pre_order" | "" =
+    rawAvail === "in_stock" || rawAvail === "pre_order" ? rawAvail : "";
+  const collectionArea = typeof params.area === "string" ? params.area : "";
+  const minRatingNum =
+    typeof params.minRating === "string" && Number.isFinite(Number(params.minRating))
+      ? Math.max(0, Math.min(5, Math.floor(Number(params.minRating))))
+      : 0;
+  const serviceMode =
+    typeof params.serviceMode === "string" ? params.serviceMode : "";
   const inStock = params.inStock === "1";
   const rawSort = typeof params.sort === "string" ? params.sort : "latest";
   const sort: MarketplaceSort = VALID_SORTS.has(rawSort as MarketplaceSort)
@@ -73,21 +83,16 @@ export default async function MarketplacePage({
     : "latest";
   const useDemo = params.demo === "1";
 
-  const [session, categoriesResult, listingsResult] = await Promise.all([
-    getSessionSummary(),
-    getCategories({ useDemo }),
-    getListings({
-      q,
-      category,
-      type,
-      minPrice: minPriceNum,
-      maxPrice: maxPriceNum,
-      condition,
-      inStock,
-      sort,
-      useDemo,
-    }),
-  ]);
+  const [session, categoriesResult, collectionAreas, listingsResult] =
+    await Promise.all([
+      getSessionSummary(),
+      getCategories({ useDemo }),
+      getCollectionAreas({ useDemo }),
+      getListings({
+        excludeFree: type !== "free",
+        useDemo,
+      }),
+    ]);
 
   let favouriteIds: string[] = [];
   if (!useDemo && session.isActiveMember && session.profile?.id) {
@@ -106,38 +111,27 @@ export default async function MarketplacePage({
   }
 
   return (
-    <div className="bg-white">
-      <div className="bori-container py-6 sm:py-8">
-        {/* Page Header */}
-        <div className="mb-5 flex flex-wrap items-end justify-between gap-3 border-b border-[#E6E3EE] pb-3.5">
-          <div>
-            <div className="flex items-center gap-2.5">
-              <h1 className="text-[26px] font-extrabold tracking-[-0.02em] text-[#14121A] sm:text-[32px]">
-                Campus{" "}
-                <span className="font-editorial italic font-bold text-[#4E2A84]">
-                  Marketplace
-                </span>
-              </h1>
-              <span
-                className="h-2.5 w-2.5 rounded-full bg-[#00A3A6]"
-                aria-hidden="true"
-              />
-            </div>
-            <p className="mt-1 text-sm text-[#5B5668]">
-              Browse verified UMSKAL student &amp; staff listings, campus
-              services, and free share items.
+    <div className="min-h-screen bg-[#F7F7F9]">
+      <div className="mx-auto w-full max-w-[1440px] px-4 pt-3 pb-14 sm:px-5 lg:px-6">
+        <section className="relative mb-5 overflow-hidden pt-2 pb-1 sm:pt-3 sm:pb-2">
+          <div className="relative z-10 max-w-[540px]">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.11em] text-[#4E2A84] sm:text-[11.5px]">
+              BUY-U CAMPUS MARKETPLACE
+            </p>
+            <h1 className="mt-1 text-[34px] font-extrabold leading-[1.08] tracking-[-0.035em] text-[#14121A] sm:text-[44px] lg:text-[48px]">
+              Marketplace
+            </h1>
+            <p className="mt-2 max-w-[460px] text-[14px] leading-[1.5] text-[#4A4656] sm:text-[15px]">
+              Buy, sell, and support your campus community &mdash; from student
+              businesses and pre-loved items to food and campus services.
             </p>
           </div>
 
-          <span className="tabular-price inline-flex items-center rounded-full bg-[#F4F1FA] px-3.5 py-1.5 text-xs font-bold text-[#4E2A84]">
-            {listingsResult.data.length}{" "}
-            {listingsResult.data.length === 1 ? "listing" : "listings"} found
-          </span>
-        </div>
+        </section>
 
-        {/* Show status banner only when auth/restricted/error/demo notice is active */}
+        {/* Status notice banner only when non-live (demo / auth_required / restricted / error) */}
         {listingsResult.source !== "supabase" ? (
-          <div className="mb-5">
+          <div className="mb-4">
             <DataSourceBanner
               source={listingsResult.source}
               notice={listingsResult.notice}
@@ -148,82 +142,31 @@ export default async function MarketplacePage({
           </div>
         ) : null}
 
-        {/* Filter Bar */}
-        <MarketplaceFilterBar
+        {/* Interactive 5-Tab Catalogue, Left Filter Sidebar & 5-Column Listing Grid */}
+        <MarketplaceShell
+          allListings={listingsResult.data}
           categories={categoriesResult.data}
+          collectionAreas={collectionAreas}
+          favouriteIds={favouriteIds}
+          canFavourite={session.isActiveMember}
+          canPurchase={session.isActiveMember}
+          currentUserId={session.profile?.id ?? null}
+          source={listingsResult.source}
+          notice={listingsResult.notice}
           initialQuery={q}
           initialCategory={category}
           initialType={type}
           initialMinPrice={minPriceStr}
           initialMaxPrice={maxPriceStr}
           initialCondition={condition}
+          initialAvailability={availability}
+          initialCollectionArea={collectionArea}
+          initialMinRating={minRatingNum}
+          initialServiceMode={serviceMode}
           initialInStock={inStock}
           initialSort={sort}
           useDemo={useDemo}
         />
-
-        {/* Listings Grid or Empty State */}
-        {listingsResult.data.length > 0 ? (
-          <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-            {listingsResult.data.map((listing) => (
-              <ListingCard
-                key={listing.id}
-                listing={listing}
-                isFavourited={favouriteIds.includes(listing.id)}
-                canFavourite={session.isActiveMember}
-              />
-            ))}
-          </div>
-        ) : (
-          <div className="mt-8 rounded-2xl border border-[#E6E3EE] bg-[#FAF9FC] p-8 text-center sm:p-10">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#F4F1FA] text-[#4E2A84]">
-              <PackageSearch className="h-6 w-6" aria-hidden="true" />
-            </div>
-            <h2 className="mt-3 text-xl font-extrabold tracking-tight text-[#14121A] sm:text-2xl">
-              {listingsResult.source === "auth_required"
-                ? "Sign in with your UMS account to browse live listings"
-                : listingsResult.source === "restricted"
-                  ? "Active UMS member account required"
-                  : listingsResult.source === "error"
-                    ? "Unable to load live marketplace listings"
-                    : "No matching campus listings"}
-            </h2>
-            <p className="mx-auto mt-2 max-w-lg text-sm text-[#5B5668]">
-              {listingsResult.source === "auth_required"
-                ? "Buy-U protects student and staff listings inside the verified UMS community. Sign in with @iluv.ums.edu.my or @ums.edu.my, or inspect the layout in Demo Mode."
-                : listingsResult.source === "restricted"
-                  ? listingsResult.notice
-                  : listingsResult.source === "error"
-                    ? listingsResult.notice
-                    : "Try broadening your keywords, switching category, or clearing the listing type filter."}
-            </p>
-            <div className="mt-5 flex flex-wrap justify-center gap-3">
-              {listingsResult.source === "auth_required" ? (
-                <>
-                  <Link
-                    href="/login?next=/marketplace"
-                    className="press-feedback inline-flex items-center rounded-xl bg-[#4E2A84] px-5 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-[#381C63]"
-                  >
-                    Sign In with UMS Email
-                  </Link>
-                  <Link
-                    href="/marketplace?demo=1"
-                    className="press-feedback inline-flex items-center rounded-xl border border-[#D5D0E0] bg-white px-5 py-2.5 text-sm font-bold text-[#14121A] hover:border-[#4E2A84]/40 hover:bg-[#F4F1FA]"
-                  >
-                    Open Demo Preview
-                  </Link>
-                </>
-              ) : (
-                <Link
-                  href={useDemo ? "/marketplace?demo=1" : "/marketplace"}
-                  className="press-feedback inline-flex items-center rounded-xl bg-[#4E2A84] px-5 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-[#381C63]"
-                >
-                  Reset all filters
-                </Link>
-              )}
-            </div>
-          </div>
-        )}
       </div>
     </div>
   );

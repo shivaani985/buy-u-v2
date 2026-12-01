@@ -2,6 +2,7 @@
 
 import { EyeOff, Pencil, ShieldCheck, Star } from "lucide-react";
 import { ReviewGallery } from "@/components/reviews/ReviewGallery";
+import { MemberAvatar } from "@/components/shared/MemberAvatar";
 import type { PublicReviewItem } from "@/lib/reviews/presentation";
 import { REVIEW_STAR_COLOR } from "@/lib/reviews/validation";
 
@@ -17,13 +18,6 @@ function formatMytReviewDate(iso: string): string {
     hour12: true,
     timeZone: "Asia/Kuala_Lumpur",
   }).format(parsed)} MYT`;
-}
-
-function getInitials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "BU";
-  if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase();
-  return `${parts[0]!.charAt(0)}${parts[1]!.charAt(0)}`.toUpperCase();
 }
 
 interface ReviewCardProps {
@@ -43,20 +37,8 @@ export function ReviewCard({ review, onEdit }: ReviewCardProps) {
             >
               <EyeOff className="h-4 w-4" />
             </div>
-          ) : review.reviewerAvatarUrl ? (
-            /* eslint-disable-next-line @next/next/no-img-element */
-            <img
-              src={review.reviewerAvatarUrl}
-              alt={review.reviewerDisplayName}
-              className="h-10 w-10 shrink-0 rounded-full border border-[#E6E3EE] object-cover"
-            />
           ) : (
-            <div
-              aria-hidden="true"
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#EFEAF8] text-xs font-extrabold text-[#4E2A84]"
-            >
-              {getInitials(review.reviewerDisplayName)}
-            </div>
+            <MemberAvatar name={review.reviewerDisplayName} src={review.reviewerAvatarUrl} className="size-10 text-xs" />
           )}
 
           <div className="min-w-0">

@@ -29,6 +29,8 @@ export interface SellerOrderItemView {
   quantity: number;
   imageUrl: string | null;
   isService: boolean;
+  isFood?: boolean;
+  availabilityMode?: string | null;
   serviceMode: string | null;
   pickupNote: string | null;
   pickupWindowStart: string | null;
@@ -55,6 +57,9 @@ export interface SellerOrderView {
   handedOverAt: string | null;
   completedAt: string | null;
   protectionExpiresAt: string | null;
+  disputeSettledAt?: string | null;
+  completionMethod?: string | null;
+  adminFulfilmentVerifiedAt?: string | null;
   createdAt: string;
   pinFailedAttempts: number;
   pinLockedUntil: string | null;
@@ -65,7 +70,12 @@ export interface SellerOrderView {
   adjustedNetSen: number | null;
   allocatedSen: number | null;
   dispute: OrderDisputeSummaryView | null;
-  refund: { id: string; status: string; amountSen: number; returnStatus: string; returnRequired: boolean } | null;
+  refund: {
+    id: string;
+    status: string;
+    amountSen: number;
+    commissionReversalSen?: number | null;
+  } | null;
   reviews: Array<{
     id: string;
     rating: number;
@@ -116,7 +126,7 @@ export async function getSellerOrdersData(
   let orderQuery = supabase
     .from("orders")
     .select(
-      "id,order_code,source,checkout_session_id,buyer_id,status,subtotal_sen,commission_sen,seller_net_sen,collection_area_name,payment_deadline,paid_at,handed_over_at,completed_at,protection_expires_at,created_at,pin_failed_attempts,pin_locked_until"
+      "id,order_code,source,checkout_session_id,buyer_id,status,subtotal_sen,commission_sen,seller_net_sen,collection_area_name,payment_deadline,paid_at,handed_over_at,completed_at,protection_expires_at,dispute_settled_at,completed_method,admin_fulfilment_verified_at,created_at,pin_failed_attempts,pin_locked_until"
     )
     .eq("seller_id", sellerId)
     .order("created_at", { ascending: false }).order("id", { ascending: false });
@@ -148,6 +158,9 @@ export async function getSellerOrdersData(
     handed_over_at: string | null;
     completed_at: string | null;
     protection_expires_at: string | null;
+    dispute_settled_at: string | null;
+    completed_method: string | null;
+    admin_fulfilment_verified_at: string | null;
     created_at: string;
     pin_failed_attempts: number | null;
     pin_locked_until: string | null;
@@ -166,11 +179,11 @@ export async function getSellerOrdersData(
   const [itemsRes, buyersRes, disputesRes, refundsRes, disputeDetails, reviewsRes, checkoutsRes, paymentsRes, adjustmentsRes, allocationsRes] = await Promise.all([
     readOrderRelations(orderIds, async (batch, start, end) => {
       const res = await supabase.from("order_items")
-        .select("id,order_id,listing_id,variant_id,title_snapshot,variant_snapshot,unit_sen,quantity,image_path,is_service,service_mode,service_requirements,service_attachment_paths,pickup_note,pickup_window_start,pickup_window_end,preorder_close_at")
+        .select("id,order_id,listing_id,variant_id,title_snapshot,variant_snapshot,unit_sen,quantity,image_path,is_food,availability_mode,is_service,service_mode,service_requirements,service_attachment_paths,pickup_note,pickup_window_start,pickup_window_end,preorder_close_at")
         .in("order_id", batch).order("id").range(start, end);
       if (!res.error) return res;
       return supabase.from("order_items")
-        .select("id,order_id,listing_id,title_snapshot,variant_snapshot,unit_sen,quantity,image_path,is_service,service_mode,service_requirements,service_attachment_paths,pickup_note,pickup_window_start")
+        .select("id,order_id,listing_id,title_snapshot,variant_snapshot,unit_sen,quantity,image_path,is_food,availability_mode,is_service,service_mode,service_requirements,service_attachment_paths,pickup_note,pickup_window_start")
         .in("order_id", batch).order("id").range(start, end);
     }),
     readOrderRelations(buyerIds, (batch, start, end) => supabase.from("public_profiles")
@@ -178,7 +191,7 @@ export async function getSellerOrdersData(
     readOrderRelations(orderIds, (batch, start, end) => supabase.from("order_disputes")
       .select("order_id,status,refund_execution_status").in("order_id", batch).order("id").range(start, end)),
     readOrderRelations(orderIds, (batch, start, end) => supabase.from("order_refunds")
-      .select("id,order_id,status,refund_amount_sen,return_status,return_required").in("order_id", batch)
+      .select("id,order_id,status,refund_amount_sen,commission_reversal_sen").in("order_id", batch)
       .order("created_at", { ascending: false }).order("id").range(start, end)),
     orderId ? getLatestDisputesByOrderIds([orderId]) : Promise.resolve(null),
     service && orderId && orderIds.includes(orderId) ? service.from("reviews")
@@ -192,11 +205,13 @@ export async function getSellerOrdersData(
       .select("order_id,status,verified_at,transaction_ref").in("order_id", batch)
       .order("created_at", { ascending: false }).order("id").range(start, end))
       : Promise.resolve({ data: [] }),
-    service && orderId
-      ? service.from("financial_adjustments").select("amount_sen").eq("order_id", orderId).eq("kind", "seller_earnings_deduction")
+    service && orderId && orderIds.includes(orderId)
+      ? readOrderPages((start, end) => service.from("financial_adjustments").select("amount_sen", { count: "exact" })
+        .eq("order_id", orderId).eq("seller_id", sellerId).eq("kind", "seller_earnings_deduction").order("id").range(start, end), true)
       : Promise.resolve({ data: null }),
-    service && orderId
-      ? service.from("payout_allocations").select("allocated_sen").eq("order_id", orderId).in("status", ["reserved", "paid"])
+    service && orderId && orderIds.includes(orderId)
+      ? readOrderPages((start, end) => service.from("payout_allocations").select("allocated_sen", { count: "exact" })
+        .eq("order_id", orderId).eq("seller_id", sellerId).in("status", ["reserved", "paid"]).order("id").range(start, end), true)
       : Promise.resolve({ data: null }),
   ]);
 
@@ -214,6 +229,8 @@ export async function getSellerOrdersData(
     unit_sen: number;
     quantity: number;
     image_path: string | null;
+    is_food?: boolean | null;
+    availability_mode?: string | null;
     is_service?: boolean | null;
     service_mode?: string | null;
     pickup_note?: string | null;
@@ -244,6 +261,8 @@ export async function getSellerOrdersData(
       quantity: Number(row.quantity ?? 1),
       imageUrl: resolveOrderItemImageWithContext(row, mediaContext, env.url),
       isService: Boolean(row.is_service),
+      isFood: Boolean(row.is_food),
+      availabilityMode: row.availability_mode ?? null,
       serviceMode: row.service_mode ?? null,
       pickupNote: row.pickup_note ?? null,
       pickupWindowStart: row.pickup_window_start ?? null,
@@ -303,6 +322,9 @@ export async function getSellerOrdersData(
       handedOverAt: o.handed_over_at,
       completedAt: o.completed_at,
       protectionExpiresAt: o.protection_expires_at,
+      disputeSettledAt: o.dispute_settled_at,
+      completionMethod: o.completed_method,
+      adminFulfilmentVerifiedAt: o.admin_fulfilment_verified_at,
       createdAt: o.created_at,
       pinFailedAttempts: Number(o.pin_failed_attempts ?? 0),
       pinLockedUntil: o.pin_locked_until,
@@ -314,8 +336,20 @@ export async function getSellerOrdersData(
       adjustedNetSen: adjustmentsRes.data ? Math.max(0, o.seller_net_sen - adjustmentsRes.data.reduce((sum, row) => sum + row.amount_sen, 0)) : null,
       allocatedSen: allocationsRes.data?.reduce((sum, row) => sum + row.allocated_sen, 0) ?? null,
       dispute: disputeDetails?.get(o.id) ?? null,
-      refund: refund ? { id: refund.id, status: refund.status, amountSen: refund.refund_amount_sen,
-        returnStatus: refund.return_status, returnRequired: refund.return_required } : null,
+      refund: refund
+        ? {
+            id: refund.id,
+            status: refund.status,
+            amountSen: refund.refund_amount_sen,
+            commissionReversalSen:
+              typeof (refund as { commission_reversal_sen?: number | null })
+                .commission_reversal_sen === "number"
+                ? (refund as { commission_reversal_sen?: number | null })
+                    .commission_reversal_sen
+                : null,
+          }
+        : null,
+
       reviews: (reviewsRes.data ?? []).map((row) => {
         const typed = row as {
           id: string;

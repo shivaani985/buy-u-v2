@@ -44,6 +44,7 @@ export async function createRecipientMessageNotification(input: {
   conversationId: string;
   senderDisplayName: string;
   previewText: string;
+  dedupeKey: string;
 }): Promise<{ ok: boolean; error?: string }> {
   const service = getServerServiceClient();
   if (!service) {
@@ -56,9 +57,10 @@ export async function createRecipientMessageNotification(input: {
     title: `New message from ${input.senderDisplayName}`,
     body: input.previewText.slice(0, 140),
     href: `/messages?c=${encodeURIComponent(input.conversationId)}`,
+    dedupe_key: input.dedupeKey,
   });
 
-  if (error) {
+  if (error && error.code !== "23505") {
     return { ok: false, error: error.message };
   }
 

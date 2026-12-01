@@ -6,6 +6,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   Bell,
+  ChevronDown,
   Heart,
   LogOut,
   Menu,
@@ -20,6 +21,9 @@ import {
 } from "lucide-react";
 import { signOutAction } from "@/app/auth/actions";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
+import { MemberAvatar } from "@/components/shared/MemberAvatar";
+import { memberAvatarSrc } from "@/lib/member-avatar";
+import { NOTIFICATION_COUNTS_EVENT, NOTIFICATIONS_READ_EVENT } from "@/lib/notifications";
 import type { AuthSessionSummary } from "@/types/marketplace";
 
 interface SiteHeaderProps {
@@ -38,21 +42,88 @@ export function SiteHeader({
   const pathname = usePathname();
   const router = useRouter();
   const [searchQuery, setSearchQuery] = useState("");
+  const [liveCartDelta, setLiveCartDelta] = useState(0);
   const [liveUnreadOverride, setLiveUnreadOverride] = useState<number | null>(
     null
   );
-  const [liveNotifOverride, setLiveNotifOverride] = useState<number | null>(
+  const [liveNotifOverride, setLiveNotifOverride] = useState<{ userId: string; count: number } | null>(
     null
   );
   const [mobileOpenPath, setMobileOpenPath] = useState<string | null>(null);
   const [accountMenuPath, setAccountMenuPath] = useState<string | null>(null);
+  const [heroSearchVisible, setHeroSearchVisible] = useState(true);
   const menuRef = useRef<HTMLDivElement>(null);
 
+  const isHomeRoute = pathname === "/";
+
+  // Hide duplicate navbar search while the Homepage hero search is in viewport
+  useEffect(() => {
+    if (!isHomeRoute) {
+      setHeroSearchVisible(false);
+      return;
+    }
+
+    const target = document.getElementById("home-hero-search");
+    if (!target || typeof IntersectionObserver === "undefined") {
+      setHeroSearchVisible(false);
+      return;
+    }
+
+    setHeroSearchVisible(true);
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (entry) {
+          setHeroSearchVisible(entry.isIntersecting);
+        }
+      },
+      { threshold: 0.1, rootMargin: "-76px 0px 0px 0px" }
+    );
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [isHomeRoute]);
+
+  function handleFocusHeroSearch() {
+    const input = document.getElementById(
+      "home-hero-search-input"
+    ) as HTMLInputElement | null;
+    if (input) {
+      input.scrollIntoView({ behavior: "smooth", block: "center" });
+      input.focus({ preventScroll: true });
+    }
+  }
+
+  // Reset optimistic cart delta whenever server cartCount refreshes
+  const prevCartCountRef = useRef(cartCount);
+  useEffect(() => {
+    if (prevCartCountRef.current !== cartCount) {
+      prevCartCountRef.current = cartCount;
+      setLiveCartDelta(0);
+    }
+  }, [cartCount]);
+
+  useEffect(() => {
+    function handleCartUpdated(e: Event) {
+      const detail = (e as CustomEvent<{ delta?: number; count?: number }>)
+        .detail;
+      if (typeof detail?.delta === "number") {
+        setLiveCartDelta((prev) => Math.max(-cartCount, prev + detail.delta!));
+      } else if (typeof detail?.count === "number") {
+        setLiveCartDelta(Math.max(0, detail.count) - cartCount);
+      }
+    }
+    window.addEventListener("buyu:cart-updated", handleCartUpdated);
+    return () => {
+      window.removeEventListener("buyu:cart-updated", handleCartUpdated);
+    };
+  }, [cartCount]);
+
+  const effectiveCartCount = Math.max(0, cartCount + liveCartDelta);
   const effectiveUnreadCount =
     liveUnreadOverride !== null ? liveUnreadOverride : unreadMessageCount;
-  const effectiveNotifCount =
-    liveNotifOverride !== null ? liveNotifOverride : unreadNotificationCount;
   const authUserId = session.isAuthenticated ? session.profile?.id ?? null : null;
+  const effectiveNotifCount =
+    liveNotifOverride?.userId === authUserId ? liveNotifOverride.count : unreadNotificationCount;
 
   // Live navbar Messages badge sync via local events + authenticated Realtime notifications
   useEffect(() => {
@@ -80,40 +151,56 @@ export function SiteHeader({
 
     let disposed = false;
     let channel: ReturnType<typeof supabase.channel> | null = null;
+    let request = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    async function refreshUnreadCount() {
+      if (!supabase || !authUserId || disposed) return;
+      const current = ++request;
+      const [msgRes, allRes] = await Promise.all([
+        supabase
+          .from("notifications")
+          .select("id", { count: "exact", head: true })
+          .eq("user_id", authUserId)
+          .is("read_at", null)
+          .in("kind", ["new_message", "message"]),
+        supabase
+          .from("notifications")
+          .select("id", { count: "exact", head: true })
+          .eq("user_id", authUserId)
+          .is("read_at", null),
+      ]);
+      if (disposed || current !== request) return;
+      if (!msgRes.error && typeof msgRes.count === "number") {
+        setLiveUnreadOverride(Math.max(0, msgRes.count));
+      }
+      if (!allRes.error && typeof allRes.count === "number") {
+        setLiveNotifOverride({ userId: authUserId, count: allRes.count });
+        window.dispatchEvent(new CustomEvent(NOTIFICATION_COUNTS_EVENT, {
+          detail: { userId: authUserId, count: allRes.count, messages: msgRes.count },
+        }));
+      }
+    }
+
+    function invalidate() {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        void refreshUnreadCount().catch(() => undefined);
+        if (window.location.pathname === "/notifications") router.refresh();
+      }, 75);
+    }
+
+    function syncOtherTab(event: StorageEvent) {
+      if (event.key === NOTIFICATIONS_READ_EVENT) invalidate();
+    }
 
     async function subscribeNavbarUnread() {
       if (!supabase || !authUserId) return;
       const {
         data: { session: clientSession },
       } = await supabase.auth.getSession();
-      if (disposed) return;
-
-      if (clientSession?.access_token) {
-        supabase.realtime.setAuth(clientSession.access_token);
-      }
-
-      async function refreshUnreadCount() {
-        if (!supabase || !authUserId || disposed) return;
-        const [msgRes, allRes] = await Promise.all([
-          supabase
-            .from("notifications")
-            .select("id", { count: "exact", head: true })
-            .eq("user_id", authUserId)
-            .is("read_at", null)
-            .in("kind", ["new_message", "message"]),
-          supabase
-            .from("notifications")
-            .select("id", { count: "exact", head: true })
-            .eq("user_id", authUserId)
-            .is("read_at", null),
-        ]);
-        if (!disposed && typeof msgRes.count === "number") {
-          setLiveUnreadOverride(Math.max(0, msgRes.count));
-        }
-        if (!disposed && typeof allRes.count === "number") {
-          setLiveNotifOverride(Math.max(0, allRes.count));
-        }
-      }
+      if (disposed || clientSession?.user.id !== authUserId) return;
+      if (clientSession.access_token) supabase.realtime.setAuth(clientSession.access_token);
 
       channel = supabase
         .channel(`navbar-unread-${authUserId}`)
@@ -125,20 +212,29 @@ export function SiteHeader({
             table: "notifications",
             filter: `user_id=eq.${authUserId}`,
           },
-          () => {
-            void refreshUnreadCount();
-          }
+          invalidate
         )
-        .subscribe();
+        .subscribe((status) => {
+          if (status === "SUBSCRIBED") invalidate();
+        });
     }
 
-    void subscribeNavbarUnread();
+    void subscribeNavbarUnread().catch(() => undefined);
+    window.addEventListener(NOTIFICATIONS_READ_EVENT, invalidate);
+    window.addEventListener("storage", syncOtherTab);
+    window.addEventListener("focus", invalidate);
+    window.addEventListener("online", invalidate);
 
     return () => {
       disposed = true;
+      clearTimeout(timer);
+      window.removeEventListener(NOTIFICATIONS_READ_EVENT, invalidate);
+      window.removeEventListener("storage", syncOtherTab);
+      window.removeEventListener("focus", invalidate);
+      window.removeEventListener("online", invalidate);
       if (channel) void supabase.removeChannel(channel);
     };
-  }, [authUserId]);
+  }, [authUserId, router]);
 
   const mobileOpen = mobileOpenPath === pathname;
   const accountMenuOpen = accountMenuPath === pathname;
@@ -165,14 +261,21 @@ export function SiteHeader({
     session.isEmailVerified &&
     role === "student" &&
     status === "active";
+
+  const isSellerWorkspaceRoute =
+    pathname === "/seller" ||
+    pathname.startsWith("/seller/") ||
+    pathname === "/sell" ||
+    pathname.startsWith("/sell/");
   const displayName =
     session.profile?.display_name ||
     session.email?.split("@")[0] ||
     "Account";
-  const initials = displayName.slice(0, 2).toUpperCase();
+  const avatarSrc = session.profile && session.isAuthenticated
+    ? memberAvatarSrc(session.profile.id, session.profile.avatar_url)
+    : null;
 
-  // Role-aware Sell link: Staff never see a misleading Sell entry
-  const sellHref = isEligibleStudent
+  const sellerHubHref = isEligibleStudent
     ? "/seller"
     : session.isAuthenticated
       ? "/seller"
@@ -181,22 +284,20 @@ export function SiteHeader({
   const navLinks = [
     { href: "/", label: "Home" },
     { href: "/marketplace", label: "Marketplace" },
-    { href: "/services", label: "Services" },
     { href: "/free-items", label: "Free Items" },
     ...(!isStaff
       ? [
           {
-            href: sellHref,
-            label: "Sell",
+            href: sellerHubHref,
+            label: "Seller Hub",
             title: isEligibleStudent
-              ? "Open your Seller Hub and create campus listings"
+              ? "Open your Seller Hub and manage campus listings"
               : "Sign in with a verified UMS student email to sell",
           },
         ]
       : []),
   ];
 
-  // Close menus on outside click or Escape key (auto-closes on route change via pathname match)
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
       if (e.key === "Escape") {
@@ -209,15 +310,17 @@ export function SiteHeader({
         setAccountMenuPath(null);
       }
     }
-    if (accountMenuOpen) {
+    if (accountMenuOpen || mobileOpen) {
       window.addEventListener("keydown", handleKeyDown);
-      document.addEventListener("mousedown", handleClickOutside);
+      if (accountMenuOpen) {
+        document.addEventListener("mousedown", handleClickOutside);
+      }
       return () => {
         window.removeEventListener("keydown", handleKeyDown);
         document.removeEventListener("mousedown", handleClickOutside);
       };
     }
-  }, [accountMenuOpen]);
+  }, [accountMenuOpen, mobileOpen]);
 
   function handleSearchSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -229,138 +332,183 @@ export function SiteHeader({
     router.push(target);
   }
 
+  const isAdminWorkspaceRoute =
+    (pathname === "/admin" || pathname.startsWith("/admin/")) &&
+    pathname !== "/admin/login";
+
+  if ((!session.isAuthenticated && isHomeRoute) || (isEligibleStudent && isSellerWorkspaceRoute) || (session.isActiveAdmin && isAdminWorkspaceRoute)) {
+    return null;
+  }
+
   return (
-    <header className="sticky top-0 z-40 border-b border-[#E6E4EE] bg-white">
-      <div className="bori-container flex h-[62px] items-center justify-between gap-3 lg:gap-5">
-        {/* Brand Logo Image + Descriptor */}
-        <Link
-          href="/"
-          className="flex shrink-0 items-center gap-2.5 rounded-md py-1 pr-1 press-feedback focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4E2A84]"
-          aria-label="Buy-U — UMS Student Marketplace Home"
-        >
-          <Image
-            src="/images/logo/buyu-logo.png"
-            alt="Buy-U Logo"
-            width={44}
-            height={50}
-            className="h-10 w-auto object-contain select-none"
-            priority
-          />
+    <header className="sticky top-0 z-40 px-3 pt-2.5 pb-1 sm:px-5 lg:px-6 pointer-events-none">
+      <div className="pointer-events-auto mx-auto flex h-[62px] w-full max-w-[1440px] items-center justify-between gap-2.5 rounded-[18px] border border-[#E2E0EB]/80 bg-white/95 px-4 shadow-[0_4px_20px_rgba(20,18,26,0.06)] backdrop-blur-md lg:h-[66px] lg:gap-4 lg:px-5">
+        {/* Left: Official Buy-U Logo + Divider + Primary Navigation */}
+        <div className="flex min-w-0 items-center gap-2 lg:gap-3.5">
+          <Link
+            href="/"
+            className="bu-press flex shrink-0 items-center rounded-lg py-1 pr-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4E2A84]"
+            aria-label="Buy-U — UMS Student Marketplace Home"
+          >
+            <Image
+              src="/images/logo/buyu-logo-horizontal.png"
+              alt="Buy-U"
+              width={116}
+              height={36}
+              className="h-[30px] w-auto object-contain select-none sm:h-[32px]"
+              priority
+            />
+          </Link>
+
           <span
-            className="hidden h-7 w-[1.5px] bg-[#C9C5D6] xl:block"
+            className="hidden h-6 w-px shrink-0 bg-[#E2E0EB] lg:block"
             aria-hidden="true"
           />
-          <span className="hidden flex-col leading-[1.15] xl:flex">
-            <span className="text-[11px] font-bold tracking-tight text-[#14121A]">
-              UMS
-            </span>
-            <span className="text-[11px] font-medium tracking-tight text-[#3E3B4B]">
-              Student Marketplace
-            </span>
-          </span>
-        </Link>
 
-        {/* Primary Navigation (Desktop) */}
-        <nav
-          aria-label="Primary"
-          className="hidden items-center gap-0.5 lg:flex xl:gap-1.5"
-        >
-          {navLinks.map((link) => {
-            const isHomeActive = link.href === "/" && pathname === "/";
-            const isMarketActive =
-              link.href === "/marketplace" && pathname === "/marketplace";
-            const isSellerActive =
-              link.label === "Sell" &&
-              (pathname.startsWith("/seller") || pathname === "/sell");
-            const isActive = isHomeActive || isMarketActive || isSellerActive;
-            return (
+          {/* Primary Navigation (Desktop) */}
+          <nav
+            aria-label="Primary"
+            className="hidden items-center gap-1 lg:flex"
+          >
+            {navLinks.map((link) => {
+              const isHomeActive = link.href === "/" && pathname === "/";
+              const isMarketActive =
+                link.href === "/marketplace" &&
+                (pathname === "/marketplace" || pathname === "/services");
+              const isFreeActive =
+                link.href === "/free-items" &&
+                pathname.startsWith("/free-items");
+              const isSellerActive =
+                link.label === "Seller Hub" &&
+                (pathname.startsWith("/seller") || pathname === "/sell");
+              const isActive =
+                isHomeActive || isMarketActive || isFreeActive || isSellerActive;
+              return (
+                <Link
+                  key={link.label}
+                  href={link.href}
+                  title={link.title}
+                  aria-current={isActive ? "page" : undefined}
+                  className={`bu-press whitespace-nowrap rounded-full px-3.5 py-1.5 text-[14px] transition-colors ${
+                    isActive
+                      ? "bg-[#EDE5F6] font-semibold text-[#4E2A84]"
+                      : "font-medium text-[#14121A] hover:bg-[#F5F3FA] hover:text-[#4E2A84]"
+                  }`}
+                >
+                  {link.label}
+                </Link>
+              );
+            })}
+
+            {session.isActiveAdmin ? (
               <Link
-                key={link.label}
-                href={link.href}
-                title={link.title}
-                className={`rounded-lg px-2.5 py-1.5 text-[13px] font-semibold transition-colors whitespace-nowrap xl:px-3.5 xl:py-2 xl:text-[14px] ${
-                  isActive
-                    ? "bg-[#4E2A84] text-white"
-                    : "text-[#14121A] hover:bg-[#F4F2FA] hover:text-[#4E2A84]"
+                href="/admin"
+                aria-current={pathname.startsWith("/admin") ? "page" : undefined}
+                className={`bu-press inline-flex items-center gap-1 whitespace-nowrap rounded-full px-3 py-1.5 text-[13.5px] font-semibold transition-colors ${
+                  pathname.startsWith("/admin")
+                    ? "bg-[#EDE5F6] text-[#4E2A84]"
+                    : "text-[#4E2A84] hover:bg-[#F5F3FA]"
                 }`}
               >
-                {link.label}
+                <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+                <span>Admin</span>
               </Link>
-            );
-          })}
+            ) : null}
+          </nav>
+        </div>
 
-          {/* Admin link shown ONLY to backend-verified active admins */}
-          {session.isActiveAdmin ? (
-            <Link
-              href="/admin"
-              className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[13px] font-bold text-[#4E2A84] hover:bg-[#F4F2FA] whitespace-nowrap xl:px-3 xl:py-2 xl:text-[14px]"
-            >
-              <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-              <span>Admin</span>
-            </Link>
-          ) : null}
-        </nav>
-
-        {/* Prominent Pill Search Bar (Desktop & Tablet) */}
-        <form
-          onSubmit={handleSearchSubmit}
-          role="search"
-          aria-label="Search campus marketplace"
-          className="hidden min-w-[110px] flex-1 max-w-[170px] items-center rounded-full border border-[#CFCBD9] bg-[#FAFAFC] px-3 py-1.5 transition-colors focus-within:border-[#4E2A84] focus-within:bg-white md:flex xl:max-w-[300px]"
-        >
-          <button
-            type="submit"
-            aria-label="Submit search"
-            className="mr-2 flex shrink-0 items-center justify-center text-[#3E3B4B] hover:text-[#4E2A84]"
+        {/* Center-Right: Rounded Pill Search Bar (hidden on Homepage while hero search is visible to avoid duplicate bars without layout shift) */}
+        <div className="hidden flex-1 items-center justify-end md:flex">
+          <form
+            onSubmit={handleSearchSubmit}
+            role="search"
+            aria-label="Search campus marketplace"
+            aria-hidden={isHomeRoute && heroSearchVisible}
+            className={`flex h-10 min-w-[160px] w-full max-w-[380px] items-center rounded-full border border-transparent bg-[#F0EEF3] px-3.5 transition-[opacity,transform,border-color,background-color] duration-200 ease-out focus-within:border-[#4E2A84]/35 focus-within:bg-white focus-within:shadow-[0_0_0_3px_rgba(78,42,132,0.08)] ${
+              isHomeRoute && heroSearchVisible
+                ? "pointer-events-none scale-[0.98] opacity-0"
+                : "scale-100 opacity-100"
+            }`}
           >
-            <Search className="h-4 w-4" aria-hidden="true" />
-          </button>
-          <label htmlFor="header-search" className="sr-only">
-            Search items or services
-          </label>
-          <input
-            id="header-search"
-            type="search"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search items, services..."
-            className="w-full bg-transparent text-[13px] text-[#14121A] placeholder:text-[#656173] focus:outline-none"
-          />
-        </form>
+            <button
+              type="submit"
+              tabIndex={isHomeRoute && heroSearchVisible ? -1 : 0}
+              aria-label="Submit search"
+              className="mr-2 flex shrink-0 cursor-pointer items-center justify-center text-[#5A5568] transition-colors hover:text-[#4E2A84]"
+            >
+              <Search className="h-[17px] w-[17px]" aria-hidden="true" />
+            </button>
+            <label htmlFor="header-search" className="sr-only">
+              Search for items, services, or student businesses
+            </label>
+            <input
+              id="header-search"
+              type="search"
+              tabIndex={isHomeRoute && heroSearchVisible ? -1 : 0}
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search for items, services, or student businesses..."
+              className="w-full bg-transparent text-[13.5px] text-[#14121A] placeholder:text-[#767185] focus:outline-none"
+            />
+            {searchQuery ? (
+              <button
+                type="button"
+                tabIndex={isHomeRoute && heroSearchVisible ? -1 : 0}
+                onClick={() => setSearchQuery("")}
+                aria-label="Clear search"
+                className="ml-1 flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full text-[#6B6779] hover:bg-[#E2E0EB] hover:text-[#14121A]"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            ) : null}
+          </form>
 
-        {/* Desktop Utility Group: Cart | Messages | Notifications | Account Hamburger */}
-        <div className="hidden items-center gap-1.5 lg:flex xl:gap-2">
-          {/* Shopping Cart (Live /cart link with real cart_items badge) */}
+          {isHomeRoute && heroSearchVisible ? (
+            <button
+              type="button"
+              onClick={handleFocusHeroSearch}
+              title="Jump to marketplace search"
+              aria-label="Focus marketplace search"
+              className="bu-press ml-2 flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-[#4A4656] transition-colors duration-150 hover:bg-[#F5F3FA] hover:text-[#4E2A84]"
+            >
+              <Search className="h-[18px] w-[18px]" strokeWidth={1.85} aria-hidden="true" />
+            </button>
+          ) : null}
+        </div>
+
+        {/* Right: Utility Icons (Cart · Messages · Notifications · Profile) */}
+        <div className="hidden items-center gap-1 lg:flex">
+          {/* Shopping Cart with live count */}
           <Link
             href="/cart"
             title={
-              cartCount > 0
-                ? `Shopping Cart (${cartCount} items)`
+              effectiveCartCount > 0
+                ? `Shopping Cart (${effectiveCartCount} items)`
                 : "Shopping Cart"
             }
             aria-label={
-              cartCount > 0
-                ? `Shopping Cart, ${cartCount} items`
+              effectiveCartCount > 0
+                ? `Shopping Cart, ${effectiveCartCount} items`
                 : "Shopping Cart"
             }
-            className={`relative flex h-9 w-9 items-center justify-center rounded-full border transition-colors press-feedback focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4E2A84] ${
+            className={`bu-press relative flex h-9 w-9 items-center justify-center rounded-full transition-colors ${
               pathname === "/cart"
-                ? "border-[#4E2A84] bg-[#F4F0FA] text-[#4E2A84]"
-                : "border-[#E6E4EE] text-[#3E3B4B] hover:border-[#4E2A84] hover:text-[#4E2A84]"
+                ? "bg-[#EDE5F6] text-[#4E2A84]"
+                : "text-[#14121A] hover:bg-[#F5F3FA] hover:text-[#4E2A84]"
             }`}
           >
-            <ShoppingCart className="h-[18px] w-[18px]" aria-hidden="true" />
-            {cartCount > 0 ? (
+            <ShoppingCart className="h-[19px] w-[19px]" strokeWidth={1.85} aria-hidden="true" />
+            {effectiveCartCount > 0 ? (
               <span
                 aria-hidden="true"
-                className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#4E2A84] px-1 text-[10px] font-bold leading-none text-white"
+                className="tabular-price absolute -top-0.5 -right-0.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#4E2A84] px-1 text-[10px] font-bold leading-none text-white ring-2 ring-white"
               >
-                {cartCount > 99 ? "99+" : cartCount}
+                {effectiveCartCount > 99 ? "99+" : effectiveCartCount}
               </span>
             ) : null}
           </Link>
 
-          {/* Messages (Live /messages link with real unread notification count) */}
+          {/* Messages */}
           <Link
             href="/messages"
             title={
@@ -373,24 +521,24 @@ export function SiteHeader({
                 ? `Messages, ${effectiveUnreadCount} unread`
                 : "Messages"
             }
-            className={`relative hidden h-9 w-9 items-center justify-center rounded-full border transition-colors press-feedback xl:flex focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4E2A84] ${
+            className={`bu-press relative flex h-9 w-9 items-center justify-center rounded-full transition-colors ${
               pathname === "/messages"
-                ? "border-[#4E2A84] bg-[#F4F0FA] text-[#4E2A84]"
-                : "border-transparent text-[#3E3B4B] hover:border-[#4E2A84] hover:text-[#4E2A84]"
+                ? "bg-[#EDE5F6] text-[#4E2A84]"
+                : "text-[#14121A] hover:bg-[#F5F3FA] hover:text-[#4E2A84]"
             }`}
           >
-            <MessageCircle className="h-[19px] w-[19px]" aria-hidden="true" />
+            <MessageCircle className="h-[19px] w-[19px]" strokeWidth={1.85} aria-hidden="true" />
             {effectiveUnreadCount > 0 ? (
               <span
                 aria-hidden="true"
-                className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#4E2A84] px-1 text-[10px] font-bold leading-none text-white"
+                className="tabular-price absolute -top-0.5 -right-0.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#4E2A84] px-1 text-[10px] font-bold leading-none text-white ring-2 ring-white"
               >
                 {effectiveUnreadCount > 99 ? "99+" : effectiveUnreadCount}
               </span>
             ) : null}
           </Link>
 
-          {/* Phase 9D: Active Notifications Bell with live unread badge */}
+          {/* Notifications */}
           <Link
             href="/notifications"
             title={
@@ -403,28 +551,26 @@ export function SiteHeader({
                 ? `Notifications, ${effectiveNotifCount} unread`
                 : "Notifications"
             }
-            className={`relative hidden h-9 w-9 items-center justify-center rounded-full transition-colors xl:flex ${
+            className={`bu-press relative flex h-9 w-9 items-center justify-center rounded-full transition-colors ${
               pathname === "/notifications"
-                ? "bg-[#F3EEFA] text-[#4E2A84]"
-                : "text-[#4A4656] hover:bg-[#F3EEFA] hover:text-[#4E2A84]"
+                ? "bg-[#EDE5F6] text-[#4E2A84]"
+                : "text-[#14121A] hover:bg-[#F5F3FA] hover:text-[#4E2A84]"
             }`}
           >
-            <Bell className="h-[19px] w-[19px]" aria-hidden="true" />
+            <Bell className="h-[19px] w-[19px]" strokeWidth={1.85} aria-hidden="true" />
             {effectiveNotifCount > 0 ? (
               <span
                 aria-hidden="true"
-                className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#008285] px-1 text-[10px] font-bold leading-none text-white"
+                className="tabular-price absolute -top-0.5 -right-0.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#4E2A84] px-1 text-[10px] font-bold leading-none text-white ring-2 ring-white"
               >
                 {effectiveNotifCount > 99 ? "99+" : effectiveNotifCount}
               </span>
             ) : null}
           </Link>
 
-          <span className="hidden h-5 w-px bg-[#DCD9E6] xl:block" aria-hidden="true" />
-
-          {/* Task 5: Compact Animated Account Hamburger Menu */}
+          {/* Profile Menu or Sign In */}
           {session.isAuthenticated ? (
-            <div className="relative" ref={menuRef}>
+            <div className="relative ml-1" ref={menuRef}>
               <button
                 type="button"
                 onClick={() => setAccountMenuOpen((prev) => !prev)}
@@ -432,35 +578,34 @@ export function SiteHeader({
                 aria-haspopup="menu"
                 aria-controls="account-dropdown-menu"
                 aria-label={`Account menu for ${displayName}`}
-                className="flex items-center gap-2 rounded-full border border-[#DCD9E6] bg-white p-1 pl-2.5 text-[#14121A] transition-all hover:border-[#4E2A84] hover:bg-[#F8F6FD] press-feedback focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4E2A84]"
+                className="bu-press flex cursor-pointer items-center gap-1 rounded-full p-0.5 pr-1.5 text-[#4A4656] transition-colors hover:bg-[#F5F3FA]"
               >
-                <Menu className="h-4 w-4 text-[#3E3B4B]" aria-hidden="true" />
-                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#4E2A84] text-xs font-bold text-white shadow-xs">
-                  {initials}
-                </span>
+                <MemberAvatar name={displayName} src={avatarSrc} className="size-8 text-xs" />
+                <ChevronDown
+                  className={`h-3.5 w-3.5 text-[#5A5568] transition-transform duration-150 ${
+                    accountMenuOpen ? "rotate-180" : ""
+                  }`}
+                  aria-hidden="true"
+                />
               </button>
 
-              {/* Animated Floating Dropdown */}
               {accountMenuOpen ? (
                 <div
                   id="account-dropdown-menu"
                   role="menu"
                   aria-orientation="vertical"
-                  className="absolute right-0 top-full mt-2 w-64 origin-top-right rounded-2xl border border-[#E6E3EE] bg-white p-3 shadow-[0_12px_32px_rgba(20,18,26,0.12)] transition-all animate-in fade-in-50 zoom-in-95 duration-150 z-50"
+                  className="bu-popover-in absolute right-0 top-full z-50 mt-2.5 w-64 origin-top-right rounded-2xl border border-[#E2E0EB] bg-white p-3 shadow-[0_12px_32px_rgba(20,18,26,0.10)]"
                 >
-                  {/* Account Header */}
-                  <div className="flex items-center gap-3 border-b border-[#F0EDF5] pb-3 px-1">
-                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#4E2A84] text-sm font-bold text-white">
-                      {initials}
-                    </span>
+                  <div className="flex items-center gap-3 border-b border-[#F0EEF3] px-1 pb-3">
+                    <MemberAvatar name={displayName} src={avatarSrc} className="size-10 text-sm" />
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-bold text-[#14121A]">
+                      <p className="truncate text-sm font-semibold text-[#14121A]">
                         {displayName}
                       </p>
-                      <p className="truncate text-xs text-[#716C7D]">
+                      <p className="truncate text-xs text-[#6B6779]">
                         {session.email}
                       </p>
-                      <span className="mt-1 inline-block rounded-md bg-[#F4F1FA] px-1.5 py-0.5 text-[10px] font-bold text-[#4E2A84]">
+                      <span className="mt-1 inline-block rounded-full bg-[#EDE5F6] px-2 py-0.5 text-[10.5px] font-semibold text-[#4E2A84]">
                         {role === "student"
                           ? "Verified Student"
                           : role === "staff"
@@ -470,15 +615,14 @@ export function SiteHeader({
                     </div>
                   </div>
 
-                  {/* Menu Items */}
-                  <div className="py-2 space-y-1">
+                  <div className="space-y-0.5 py-2">
                     <Link
                       href="/account"
                       role="menuitem"
                       onClick={() => setAccountMenuOpen(false)}
-                      className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-semibold text-[#14121A] hover:bg-[#F8F6FD] hover:text-[#4E2A84] transition-colors"
+                      className="flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm font-medium text-[#14121A] transition-colors hover:bg-[#F5F3FA] hover:text-[#4E2A84]"
                     >
-                      <User className="h-4 w-4 text-[#716C7D]" aria-hidden="true" />
+                      <User className="h-4 w-4 text-[#6B6779]" aria-hidden="true" />
                       <span>My Profile &amp; Overview</span>
                     </Link>
 
@@ -487,7 +631,7 @@ export function SiteHeader({
                         href="/seller"
                         role="menuitem"
                         onClick={() => setAccountMenuOpen(false)}
-                        className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-semibold text-[#14121A] hover:bg-[#F8F6FD] hover:text-[#4E2A84] transition-colors"
+                        className="flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm font-medium text-[#14121A] transition-colors hover:bg-[#F5F3FA] hover:text-[#4E2A84]"
                       >
                         <Store className="h-4 w-4 text-[#008386]" aria-hidden="true" />
                         <span>Seller Hub</span>
@@ -498,7 +642,7 @@ export function SiteHeader({
                       href="/orders"
                       role="menuitem"
                       onClick={() => setAccountMenuOpen(false)}
-                      className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-semibold text-[#14121A] hover:bg-[#F4F1FA] hover:text-[#4E2A84] transition-colors"
+                      className="flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm font-medium text-[#14121A] transition-colors hover:bg-[#F5F3FA] hover:text-[#4E2A84]"
                     >
                       <Package className="h-4 w-4 text-[#4E2A84]" aria-hidden="true" />
                       <span>My Orders</span>
@@ -508,7 +652,7 @@ export function SiteHeader({
                       href="/favourites"
                       role="menuitem"
                       onClick={() => setAccountMenuOpen(false)}
-                      className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-semibold text-[#14121A] hover:bg-[#F4F1FA] hover:text-[#4E2A84] transition-colors"
+                      className="flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm font-medium text-[#14121A] transition-colors hover:bg-[#F5F3FA] hover:text-[#4E2A84]"
                     >
                       <Heart className="h-4 w-4 text-[#E11D48]" aria-hidden="true" />
                       <span>Favourites</span>
@@ -518,15 +662,32 @@ export function SiteHeader({
                       href="/messages"
                       role="menuitem"
                       onClick={() => setAccountMenuOpen(false)}
-                      className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-sm font-semibold text-[#14121A] hover:bg-[#F4F1FA] hover:text-[#4E2A84] transition-colors"
+                      className="flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-sm font-medium text-[#14121A] transition-colors hover:bg-[#F5F3FA] hover:text-[#4E2A84]"
                     >
                       <span className="flex items-center gap-2.5">
                         <MessageCircle className="h-4 w-4 text-[#4E2A84]" aria-hidden="true" />
                         <span>Messages</span>
                       </span>
                       {effectiveUnreadCount > 0 ? (
-                        <span className="text-xs font-bold text-[#4E2A84]">
+                        <span className="tabular-price rounded-full bg-[#EDE5F6] px-2 py-0.5 text-xs font-semibold text-[#4E2A84]">
                           {effectiveUnreadCount}
+                        </span>
+                      ) : null}
+                    </Link>
+
+                    <Link
+                      href="/notifications"
+                      role="menuitem"
+                      onClick={() => setAccountMenuOpen(false)}
+                      className="flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-sm font-medium text-[#14121A] transition-colors hover:bg-[#F5F3FA] hover:text-[#4E2A84]"
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <Bell className="h-4 w-4 text-[#008386]" aria-hidden="true" />
+                        <span>Notifications</span>
+                      </span>
+                      {effectiveNotifCount > 0 ? (
+                        <span className="tabular-price rounded-full bg-[#EDE5F6] px-2 py-0.5 text-xs font-semibold text-[#4E2A84]">
+                          {effectiveNotifCount > 99 ? "99+" : effectiveNotifCount}
                         </span>
                       ) : null}
                     </Link>
@@ -536,7 +697,7 @@ export function SiteHeader({
                         href="/admin"
                         role="menuitem"
                         onClick={() => setAccountMenuOpen(false)}
-                        className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-bold text-[#4E2A84] hover:bg-[#F4F1FA] transition-colors"
+                        className="flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm font-semibold text-[#4E2A84] transition-colors hover:bg-[#F5F3FA]"
                       >
                         <ShieldCheck className="h-4 w-4 text-[#4E2A84]" aria-hidden="true" />
                         <span>Admin Console</span>
@@ -544,13 +705,12 @@ export function SiteHeader({
                     ) : null}
                   </div>
 
-                  {/* Sign Out Item */}
-                  <div className="border-t border-[#F0EDF5] pt-2">
+                  <div className="border-t border-[#F0EEF3] pt-2">
                     <form action={signOutAction}>
                       <button
                         type="submit"
                         role="menuitem"
-                        className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm font-semibold text-[#BA1A1A] hover:bg-[#FDF2F2] transition-colors"
+                        className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-sm font-medium text-[#B42318] transition-colors hover:bg-[#FEF2F2]"
                       >
                         <LogOut className="h-4 w-4" aria-hidden="true" />
                         <span>Sign Out</span>
@@ -563,7 +723,7 @@ export function SiteHeader({
           ) : (
             <Link
               href="/login"
-              className="inline-flex items-center gap-1.5 rounded-full border border-[#4E2A84] bg-white px-3.5 py-1.5 text-[13px] font-bold text-[#4E2A84] hover:bg-[#4E2A84] hover:text-white press-feedback"
+              className="bu-press ml-1 inline-flex h-9 items-center gap-1.5 rounded-full bg-[#EDE5F6] px-3.5 text-[13.5px] font-semibold text-[#4E2A84] transition-colors hover:bg-[#4E2A84] hover:text-white"
             >
               <User className="h-4 w-4" aria-hidden="true" />
               <span>Sign In</span>
@@ -571,33 +731,37 @@ export function SiteHeader({
           )}
         </div>
 
-        {/* Mobile Compact Actions */}
-        <div className="flex items-center gap-2 lg:hidden">
+        {/* Mobile Compact Actions (< lg) */}
+        <div className="flex items-center gap-1.5 lg:hidden">
           <Link
             href="/cart"
             aria-label={
-              cartCount > 0
-                ? `Shopping Cart, ${cartCount} items`
+              effectiveCartCount > 0
+                ? `Shopping Cart, ${effectiveCartCount} items`
                 : "Shopping Cart"
             }
-            className="relative flex h-10 w-10 items-center justify-center rounded-full border border-[#DCD9E6] bg-white text-[#14121A] hover:border-[#4E2A84] hover:text-[#4E2A84]"
+            className="bu-press relative flex h-10 w-10 items-center justify-center rounded-full text-[#14121A] hover:bg-[#F5F3FA]"
           >
-            <ShoppingCart className="h-4 w-4" aria-hidden="true" />
-            {cartCount > 0 ? (
+            <ShoppingCart className="h-[19px] w-[19px]" aria-hidden="true" />
+            {effectiveCartCount > 0 ? (
               <span
                 aria-hidden="true"
-                className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#4E2A84] px-1 text-[10px] font-bold leading-none text-white"
+                className="tabular-price absolute top-0.5 right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#4E2A84] px-1 text-[10px] font-bold leading-none text-white"
               >
-                {cartCount > 99 ? "99+" : cartCount}
+                {effectiveCartCount > 99 ? "99+" : effectiveCartCount}
               </span>
             ) : null}
           </Link>
           <Link
             href={session.isAuthenticated ? "/account" : "/login"}
             aria-label={session.isAuthenticated ? "Account" : "Sign In"}
-            className="flex h-10 w-10 items-center justify-center rounded-full border border-[#4E2A84]/40 bg-[#F6F3FB] text-[#4E2A84]"
+            className="bu-press flex h-9 w-9 items-center justify-center rounded-full bg-[#EDE5F6] text-[#4E2A84]"
           >
-            <User className="h-4 w-4" aria-hidden="true" />
+            {session.isAuthenticated ? (
+              <MemberAvatar name={displayName} src={avatarSrc} className="size-9 text-xs" />
+            ) : (
+              <User className="h-4 w-4" aria-hidden="true" />
+            )}
           </Link>
           <button
             type="button"
@@ -607,7 +771,7 @@ export function SiteHeader({
             aria-label={
               mobileOpen ? "Close navigation menu" : "Open navigation menu"
             }
-            className="flex h-10 w-10 items-center justify-center rounded-lg border border-[#DCD9E6] bg-white text-[#14121A] hover:bg-[#F7F7F9]"
+            className="bu-press flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl border border-[#E2E0EB] bg-white text-[#14121A] hover:bg-[#F7F7F9]"
           >
             {mobileOpen ? (
               <X className="h-5 w-5" aria-hidden="true" />
@@ -618,50 +782,64 @@ export function SiteHeader({
         </div>
       </div>
 
-      {/* Mobile Drawer */}
+      {/* Mobile Dropdown Drawer */}
       {mobileOpen ? (
         <div
           id="mobile-nav-drawer"
-          className="border-t border-[#E6E4EE] bg-white p-4 lg:hidden"
+          className="bu-popover-in pointer-events-auto mx-auto mt-2 w-full max-w-[1440px] origin-top rounded-2xl border border-[#E2E0EB] bg-white p-4 shadow-[0_12px_32px_rgba(20,18,26,0.10)] lg:hidden"
         >
           <form
             onSubmit={handleSearchSubmit}
             role="search"
             aria-label="Mobile search campus marketplace"
-            className="mb-3 flex items-center rounded-full border border-[#CFCBD9] bg-[#FAFAFC] px-3.5 py-2"
+            className="mb-3 flex h-11 items-center rounded-full bg-[#F0EEF3] px-3.5"
           >
-            <Search className="mr-2 h-4 w-4 text-[#3E3B4B]" aria-hidden="true" />
+            <Search className="mr-2 h-4 w-4 text-[#5A5568]" aria-hidden="true" />
             <input
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search items, services..."
-              className="w-full bg-transparent text-sm text-[#14121A] placeholder:text-[#656173] focus:outline-none"
+              placeholder="Search items, services, or food..."
+              className="w-full bg-transparent text-sm text-[#14121A] placeholder:text-[#767185] focus:outline-none"
             />
             <button
               type="submit"
-              className="ml-2 rounded-full bg-[#4E2A84] px-3 py-1 text-xs font-bold text-white"
+              className="bu-press ml-2 rounded-full bg-[#4E2A84] px-3.5 py-1 text-xs font-semibold text-white"
             >
-              Go
+              Search
             </button>
           </form>
 
           <nav aria-label="Mobile primary" className="flex flex-col gap-1">
-            {navLinks.map((link) => (
-              <Link
-                key={link.label}
-                href={link.href}
-                onClick={() => setMobileOpen(false)}
-                className="rounded-lg px-3 py-2.5 text-sm font-semibold text-[#14121A] hover:bg-[#F4F2FA] hover:text-[#4E2A84]"
-              >
-                {link.label}
-              </Link>
-            ))}
+            {navLinks.map((link) => {
+              const isActive =
+                (link.href === "/" && pathname === "/") ||
+                (link.href === "/marketplace" && pathname === "/marketplace") ||
+                (link.href === "/free-items" && pathname.startsWith("/free-items")) ||
+                (link.label === "Seller Hub" && pathname.startsWith("/seller"));
+              return (
+                <Link
+                  key={link.label}
+                  href={link.href}
+                  onClick={() => setMobileOpen(false)}
+                  aria-current={isActive ? "page" : undefined}
+                  className={`rounded-xl px-3 py-2.5 text-sm font-medium transition-colors ${
+                    isActive
+                      ? "bg-[#EDE5F6] font-semibold text-[#4E2A84]"
+                      : "text-[#14121A] hover:bg-[#F5F3FA]"
+                  }`}
+                >
+                  {link.label}
+                </Link>
+              );
+            })}
+
+            <div className="my-1 border-t border-[#F0EEF3]" />
 
             <Link
               href="/favourites"
               onClick={() => setMobileOpen(false)}
-              className="flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-semibold text-[#14121A] hover:bg-[#F4F2FA] hover:text-[#4E2A84]"
+              className="flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-medium text-[#14121A] hover:bg-[#F5F3FA]"
             >
               <Heart className="h-4 w-4 text-[#E11D48]" aria-hidden="true" />
               <span>Favourites</span>
@@ -670,12 +848,15 @@ export function SiteHeader({
             <Link
               href="/messages"
               onClick={() => setMobileOpen(false)}
-              className="flex items-center justify-between rounded-lg px-3 py-2.5 text-sm font-semibold text-[#14121A] hover:bg-[#F4F2FA] hover:text-[#4E2A84]"
+              className="flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium text-[#14121A] hover:bg-[#F5F3FA]"
             >
-              <span>Messages</span>
+              <span className="flex items-center gap-2.5">
+                <MessageCircle className="h-4 w-4 text-[#4E2A84]" aria-hidden="true" />
+                <span>Messages</span>
+              </span>
               {effectiveUnreadCount > 0 ? (
-                <span className="text-xs font-bold text-[#4E2A84]">
-                  {effectiveUnreadCount} unread
+                <span className="tabular-price rounded-full bg-[#EDE5F6] px-2 py-0.5 text-xs font-semibold text-[#4E2A84]">
+                  {effectiveUnreadCount}
                 </span>
               ) : null}
             </Link>
@@ -683,12 +864,15 @@ export function SiteHeader({
             <Link
               href="/notifications"
               onClick={() => setMobileOpen(false)}
-              className="flex items-center justify-between rounded-lg px-3 py-2.5 text-sm font-semibold text-[#14121A] hover:bg-[#F4F2FA] hover:text-[#4E2A84]"
+              className="flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium text-[#14121A] hover:bg-[#F5F3FA]"
             >
-              <span>Notifications</span>
+              <span className="flex items-center gap-2.5">
+                <Bell className="h-4 w-4 text-[#008386]" aria-hidden="true" />
+                <span>Notifications</span>
+              </span>
               {effectiveNotifCount > 0 ? (
-                <span className="text-xs font-bold text-[#008285]">
-                  {effectiveNotifCount} unread
+                <span className="tabular-price rounded-full bg-[#EDE5F6] px-2 py-0.5 text-xs font-semibold text-[#4E2A84]">
+                  {effectiveNotifCount > 99 ? "99+" : effectiveNotifCount}
                 </span>
               ) : null}
             </Link>
@@ -697,26 +881,27 @@ export function SiteHeader({
               <Link
                 href="/admin"
                 onClick={() => setMobileOpen(false)}
-                className="rounded-lg bg-[#F4F2FA] px-3 py-2.5 text-sm font-bold text-[#4E2A84]"
+                className="flex items-center gap-2.5 rounded-xl bg-[#EDE5F6]/70 px-3 py-2.5 text-sm font-semibold text-[#4E2A84]"
               >
-                Admin Console
+                <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+                <span>Admin Console</span>
               </Link>
             ) : null}
 
-            <div className="mt-2 border-t border-[#E6E4EE] pt-3">
+            <div className="mt-2 border-t border-[#F0EEF3] pt-3">
               {session.isAuthenticated ? (
                 <div className="flex flex-col gap-2">
                   <Link
                     href="/account"
                     onClick={() => setMobileOpen(false)}
-                    className="rounded-lg border border-[#4E2A84] px-3 py-2.5 text-sm font-bold text-[#4E2A84]"
+                    className="rounded-xl border border-[#4E2A84]/30 bg-[#EDE5F6]/50 px-3 py-2.5 text-sm font-semibold text-[#4E2A84]"
                   >
                     Account ({displayName})
                   </Link>
                   <form action={signOutAction}>
                     <button
                       type="submit"
-                      className="w-full rounded-lg border border-[#DCD9E6] bg-white px-3 py-2.5 text-left text-sm font-semibold text-[#BA1A1A] hover:bg-[#FDF2F2]"
+                      className="w-full cursor-pointer rounded-xl border border-[#E2E0EB] bg-white px-3 py-2.5 text-left text-sm font-medium text-[#B42318] hover:bg-[#FEF2F2]"
                     >
                       Sign Out
                     </button>
@@ -727,14 +912,14 @@ export function SiteHeader({
                   <Link
                     href="/login"
                     onClick={() => setMobileOpen(false)}
-                    className="rounded-lg bg-[#4E2A84] px-3 py-2.5 text-center text-sm font-bold text-white"
+                    className="bu-press rounded-xl bg-[#4E2A84] px-3 py-2.5 text-center text-sm font-semibold text-white"
                   >
                     Sign In
                   </Link>
                   <Link
                     href="/register"
                     onClick={() => setMobileOpen(false)}
-                    className="rounded-lg border border-[#CFCBD9] px-3 py-2.5 text-center text-sm font-bold text-[#14121A]"
+                    className="bu-press rounded-xl border border-[#E2E0EB] px-3 py-2.5 text-center text-sm font-semibold text-[#14121A]"
                   >
                     Register
                   </Link>

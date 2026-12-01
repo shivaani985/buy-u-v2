@@ -114,6 +114,67 @@ export function parseRmToSen(
   return { ok: true, sen };
 }
 
+export const MAX_WITHDRAWAL_DB_INT_SEN = 2_147_483_647;
+
+/**
+ * Parses a seller withdrawal amount in RM to exact integer sen without
+ * applying the marketplace listing price ceiling.
+ */
+export function parseWithdrawalAmountToSen(
+  raw: string | number
+): { ok: true; sen: number } | { ok: false; error: string } {
+  const str = String(raw ?? "").trim().replace(/^RM\s*/i, "");
+  if (!str) {
+    return {
+      ok: false,
+      error: "Enter a withdrawal amount in RM (e.g. 14.70).",
+    };
+  }
+  if (!/^\d+(\.\d{1,2})?$/.test(str)) {
+    return {
+      ok: false,
+      error:
+        "Withdrawal amount must be a valid non-negative RM amount with up to 2 decimal places.",
+    };
+  }
+
+  const [wholePart = "0", decPart = ""] = str.split(".");
+  const whole = Number.parseInt(wholePart, 10);
+  const cents = Number.parseInt(decPart.padEnd(2, "0"), 10);
+  const sen = whole * 100 + cents;
+
+  if (!Number.isSafeInteger(sen) || sen < 0 || sen > MAX_WITHDRAWAL_DB_INT_SEN) {
+    return {
+      ok: false,
+      error: "Withdrawal amount exceeds the supported numeric limit.",
+    };
+  }
+
+  return { ok: true, sen };
+}
+
+export function validateWithdrawalAmountInput(
+  raw: string | number,
+  availableBalanceSen: number,
+  minWithdrawalSen = 200
+): { ok: true; sen: number } | { ok: false; error: string } {
+  const parsed = parseWithdrawalAmountToSen(raw);
+  if (!parsed.ok) return parsed;
+  if (parsed.sen < minWithdrawalSen) {
+    return {
+      ok: false,
+      error: `Minimum withdrawal is RM ${(minWithdrawalSen / 100).toFixed(2)}.`,
+    };
+  }
+  if (parsed.sen > availableBalanceSen) {
+    return {
+      ok: false,
+      error: `Withdrawal amount exceeds your available balance (RM ${(Math.max(0, availableBalanceSen) / 100).toFixed(2)}).`,
+    };
+  }
+  return { ok: true, sen: parsed.sen };
+}
+
 export interface StorefrontInput {
   shopName: string;
   description: string;

@@ -13,7 +13,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { createClient } from "@supabase/supabase-js";
-import { encryptBankAccountNumber } from "../src/lib/financials/bank.ts";
+import { encryptBankAccountNumber } from "../src/lib/financials/bank-encryption.ts";
 import {
   SimulatedBankPayoutProvider,
   SimulatedRefundProvider,
@@ -21,7 +21,7 @@ import {
 
 if (process.env.ALLOW_PHASE6D_HOSTED_QA !== "1") {
   console.log(
-    "SKIPPED: Set ALLOW_PHASE6D_HOSTED_QA=1 ONLY after owner applies docs/sql/phase-6d-financial-ecosystem.sql."
+    "SKIPPED: Set ALLOW_PHASE6D_HOSTED_QA=1 ONLY after owner applies docs/sql/phase-fod07h-remove-physical-returns.sql."
   );
   process.exit(0);
 }
@@ -50,6 +50,9 @@ const service = createClient(url, serviceKey, {
 const anon = createClient(url, anonKey, {
   auth: { persistSession: false, autoRefreshToken: false },
 });
+
+const { error: versionError } = await service.from("order_refunds").select("physical_return_retired_at").limit(0);
+assert.equal(versionError, null, "Apply the approved FOD07-H migration before running hosted QA.");
 
 const RUN_TAG = crypto.randomBytes(3).toString("hex").toUpperCase();
 const created = {
@@ -182,7 +185,6 @@ async function seedPaidOrder({
 async function cleanup() {
   if (created.orderIds.length > 0) {
     await service.from("financial_adjustments").delete().in("order_id", created.orderIds);
-    await service.from("order_restock_logs").delete().in("order_id", created.orderIds);
     await service.from("payout_allocations").delete().in("order_id", created.orderIds);
   }
   if (created.payoutIds.length > 0) {
@@ -281,10 +283,11 @@ async function run() {
         collection_area_id: area.id,
         title: `QA Variant Item ${RUN_TAG}`,
         description: "Synthetic QA variant item for Phase 6D hosted acceptance.",
-        kind: "pre_loved",
+        kind: "business",
         condition: "New/Unused",
         is_food: false,
         has_variants: true,
+        option_groups: ["Size"],
         price_sen: 2000,
         quantity: 4,
         reserved_quantity: 0,
@@ -317,9 +320,10 @@ async function run() {
         category_id: cat.id,
         collection_area_id: area.id,
         title: `QA Food Item ${RUN_TAG}`,
-        description: "Synthetic QA food item that must never be restocked.",
-        kind: "pre_loved",
+        description: "Synthetic QA packaged food refund fixture.",
+        kind: "business",
         is_food: true,
+        packaged_food_acknowledged: true,
         has_variants: false,
         price_sen: 1000,
         quantity: 3,
@@ -470,23 +474,26 @@ async function run() {
       created.disputeIds.push(dOpen[0].id);
 
       // Admin resolves release_to_seller -> restores completed status without resetting completed_at
+      const { error: reviewErr } = await admin.client.rpc("admin_mark_dispute_under_review_atomic", { p_dispute_id: dOpen[0].id });
+      assert.equal(reviewErr, null);
       const { data: relRes, error: relErr } = await admin.client.rpc("admin_resolve_order_dispute_atomic", {
         p_dispute_id: dOpen[0].id,
         p_resolution_type: "release_to_seller",
+        p_resolution_explanation: "Synthetic acceptance decision based on the submitted order evidence.",
         p_refund_amount_sen: null,
         p_admin_notes: "Verified item matches listing.",
-        p_return_required: false,
-        p_return_instructions: null,
+        p_authorize_completion: false,
+        p_fulfilment_verified: false,
       });
       assert.equal(relErr, null, `release_to_seller failed: ${relErr?.message}`);
       assert.equal(relRes[0].order_status, "completed");
     });
 
     // -------------------------------------------------------------------------
-    // TEST 4: Refunds, Return Gate, Separated Restock, Food/Damaged/Variant & P0.12 Immutable Evidence
+    // TEST 4: Refunds, Unchanged Stock & P0.12 Immutable Evidence
     // -------------------------------------------------------------------------
-    await check("4. Refunds, Return Gate, Separated Restock (food/variant/qty) & P0.12 Immutable Evidence", async () => {
-      // 4a. Food listing restock MUST be rejected
+    await check("4. Refunds, Unchanged Stock & P0.12 Immutable Evidence", async () => {
+      // 4a. Dedicated restock RPC must be unavailable
       const { order: foodOrd, orderItem: foodOi } = await seedPaidOrder({
         buyerId: buyer.id,
         sellerId: seller.id,
@@ -503,13 +510,16 @@ async function run() {
         p_description: "Food order was never handed over at pickup area.",
         p_evidence_paths: [],
       });
+      const { error: foodReviewErr } = await admin.client.rpc("admin_mark_dispute_under_review_atomic", { p_dispute_id: fd[0].id });
+      assert.equal(foodReviewErr, null);
       await admin.client.rpc("admin_resolve_order_dispute_atomic", {
         p_dispute_id: fd[0].id,
         p_resolution_type: "full_refund",
+        p_resolution_explanation: "Synthetic acceptance decision based on the submitted order evidence.",
         p_refund_amount_sen: null,
         p_admin_notes: "Approved full refund for food item.",
-        p_return_required: false,
-        p_return_instructions: null,
+        p_authorize_completion: false,
+        p_fulfilment_verified: false,
       });
       const { data: foodRfd } = await service
         .from("order_refunds")
@@ -523,10 +533,11 @@ async function run() {
         p_approve: true,
         p_items: [{ order_item_id: foodOi.id, quantity: 1 }],
       });
-      assert.ok(foodRestockErr?.message.includes("FOOD_OR_SERVICE_NOT_RESTOCKABLE"));
+      assert.equal(foodRfd.restock_status, "not_applicable");
+      assert.ok(["PGRST202", "42883", "42501"].includes(foodRestockErr?.code));
 
-      // 4b. Variant order with Return Required -> Buyer report -> Seller confirm -> Restock approved_pending_refund -> Refund execute -> Atomic restock!
-      const { order: varOrd, orderItem: varOi } = await seedPaidOrder({
+      // 4b. Execute the refund and check that variant stock stays unchanged.
+      const { order: varOrd } = await seedPaidOrder({
         buyerId: buyer.id,
         sellerId: seller.id,
         listingId: varListing.id,
@@ -542,13 +553,16 @@ async function run() {
         p_description: "Received wrong variant size at campus handover.",
         p_evidence_paths: [],
       });
+      const { error: variantReviewErr } = await admin.client.rpc("admin_mark_dispute_under_review_atomic", { p_dispute_id: vd[0].id });
+      assert.equal(variantReviewErr, null);
       await admin.client.rpc("admin_resolve_order_dispute_atomic", {
         p_dispute_id: vd[0].id,
         p_resolution_type: "full_refund",
+        p_resolution_explanation: "Synthetic acceptance decision based on the submitted order evidence.",
         p_refund_amount_sen: null,
-        p_admin_notes: "Return required before full refund.",
-        p_return_required: true,
-        p_return_instructions: "Return item at library entrance.",
+        p_admin_notes: "Approved full refund for the incorrect variant.",
+        p_authorize_completion: false,
+        p_fulfilment_verified: false,
       });
       const { data: varRfd } = await service
         .from("order_refunds")
@@ -557,55 +571,10 @@ async function run() {
         .single();
       created.refundIds.push(varRfd.id);
 
-      // Claim blocked until return confirmed
-      const { error: blockedClaimErr } = await service.rpc("claim_order_refund_execution_atomic", {
-        p_refund_id: varRfd.id,
-        p_admin_id: admin.id,
-      });
-      assert.ok(blockedClaimErr?.message.includes("RETURN_CONFIRMATION_REQUIRED"));
-
-      // Buyer reports return (still blocked until seller/admin confirms!)
-      const { error: repErr } = await buyer.client.rpc("buyer_report_return_atomic", {
-        p_refund_id: varRfd.id,
-      });
-      assert.equal(repErr, null);
-
-      const { error: stillBlockedErr } = await service.rpc("claim_order_refund_execution_atomic", {
-        p_refund_id: varRfd.id,
-        p_admin_id: admin.id,
-      });
-      assert.ok(stillBlockedErr?.message.includes("RETURN_CONFIRMATION_REQUIRED"));
-
-      // Seller confirms physical return resellable
-      const { error: confErr } = await seller.client.rpc("confirm_return_receipt_atomic", {
-        p_refund_id: varRfd.id,
-        p_item_condition: "resellable",
-        p_is_admin_exception: false,
-        p_exception_reason: null,
-      });
-      assert.equal(confErr, null);
-
-      // Duplicate order_item_id rejected in restock plan
-      const { error: dupItemErr } = await admin.client.rpc("admin_approve_refund_restock_atomic", {
-        p_refund_id: varRfd.id,
-        p_approve: true,
-        p_items: [
-          { order_item_id: varOi.id, quantity: 1 },
-          { order_item_id: varOi.id, quantity: 1 },
-        ],
-      });
-      assert.ok(dupItemErr?.message.includes("DUPLICATE_RESTOCK_ORDER_ITEM"));
-
-      // Approve restock BEFORE refund succeeds -> status = approved_pending_refund, stock NOT mutated yet!
-      const { data: rPlanRes, error: rPlanErr } = await admin.client.rpc("admin_approve_refund_restock_atomic", {
-        p_refund_id: varRfd.id,
-        p_approve: true,
-        p_items: [{ order_item_id: varOi.id, quantity: 1 }],
-      });
-      assert.equal(rPlanErr, null);
-      assert.equal(rPlanRes, "approved_pending_refund");
+      assert.equal(varRfd.status, "pending_execution");
+      assert.equal(varRfd.restock_status, "not_applicable");
       const { data: varBefore } = await service.from("listing_variants").select("quantity").eq("id", variant.id).single();
-      assert.equal(varBefore.quantity, 4, "Stock must NOT mutate before refund succeeds");
+      assert.equal(varBefore.quantity, 4, "Stock stays unchanged before refund execution");
 
       // Claim refund
       const { data: claimData, error: claimErr } = await service.rpc("claim_order_refund_execution_atomic", {
@@ -659,7 +628,7 @@ async function run() {
       });
       assert.ok(conflictErr?.message.includes("CONFLICTING_PROVIDER_OUTCOME"));
 
-      // Finalize refund -> order refunded, PIN cleared, variant + listing restocked once!
+      // Finalize the refund, clear the PIN, and preserve variant stock.
       const { data: finRes, error: finErr } = await service.rpc("finalize_order_refund_atomic", {
         p_refund_id: varRfd.id,
         p_attempt_token: token,
@@ -675,7 +644,9 @@ async function run() {
       assert.equal(ordAfter.pickup_pin, null);
 
       const { data: varAfter } = await service.from("listing_variants").select("quantity").eq("id", variant.id).single();
-      assert.equal(varAfter.quantity, 5, "Variant quantity must increment by 1 atomically on refund success");
+      assert.equal(varAfter.quantity, varBefore.quantity, "Refund execution must preserve variant stock");
+      const { data: listingAfter } = await service.from("listings").select("quantity").eq("id", varListing.id).single();
+      assert.equal(listingAfter.quantity, 4, "Refund execution must preserve parent stock");
     });
 
     // -------------------------------------------------------------------------

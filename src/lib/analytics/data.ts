@@ -14,6 +14,7 @@ export async function loadAnalyticsDataset(): Promise<AnalyticsDatasetInput | nu
   if (!service) return null;
 
   const [
+    adminUsers,
     profiles,
     listings,
     orders,
@@ -30,6 +31,14 @@ export async function loadAnalyticsDataset(): Promise<AnalyticsDatasetInput | nu
     reports,
     disputes,
   ] = await Promise.all([
+    fetchAllPaginated<{ user_id: string }>((from, to) =>
+      service
+        .from("admin_users")
+        .select("user_id")
+        .eq("active", true)
+        .order("user_id", { ascending: true })
+        .range(from, to)
+    ),
     fetchAllPaginated<AnalyticsDatasetInput["profiles"][number]>(async (from, to) => {
       const res = await service
         .from("profiles")
@@ -158,6 +167,7 @@ export async function loadAnalyticsDataset(): Promise<AnalyticsDatasetInput | nu
   ]);
 
   return {
+    adminUserIds: adminUsers.map((a) => a.user_id),
     profiles,
     listings,
     orders,

@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import { SellerGate } from "@/components/seller/SellerGate";
-import { SellerNav } from "@/components/seller/SellerNav";
 import {
   SellerWithdrawalsClient,
   type SellerWithdrawalHistoryItem,
+  type WithdrawalHistoryStatusFilter,
 } from "@/components/seller/SellerWithdrawalsClient";
 import { getSellerHubData } from "@/lib/seller/data";
 import { evaluateSellerEligibility } from "@/lib/seller/validation";
@@ -15,13 +15,33 @@ import {
 export const metadata: Metadata = {
   title: "Earnings & Withdrawals",
   description:
-    "Track 72-hour buyer protection reserve, available earnings, and automated simulated withdrawals.",
+    "Track your buyer protection reserve, available earnings, and automated simulated withdrawals.",
 };
 
 export const dynamic = "force-dynamic";
 
-export default async function SellerWithdrawalsPage() {
-  const session = await getSessionSummary();
+const HISTORY_PAGE_SIZE = 25;
+
+interface SellerWithdrawalsPageProps {
+  searchParams: Promise<{ page?: string; status?: string }>;
+}
+
+function parseHistoryStatusFilter(
+  raw: string | undefined
+): WithdrawalHistoryStatusFilter {
+  if (raw === "processing" || raw === "paid" || raw === "failed") {
+    return raw;
+  }
+  return "all";
+}
+
+export default async function SellerWithdrawalsPage({
+  searchParams,
+}: SellerWithdrawalsPageProps) {
+  const [params, session] = await Promise.all([
+    searchParams,
+    getSessionSummary(),
+  ]);
   const eligibility = evaluateSellerEligibility(session);
 
   if (!eligibility.eligible) {
@@ -30,15 +50,50 @@ export default async function SellerWithdrawalsPage() {
     );
   }
 
+  const statusFilter = parseHistoryStatusFilter(params.status);
+  const parsedPage = Number.parseInt(params.page ?? "1", 10);
+  const historyPage =
+    Number.isFinite(parsedPage) && parsedPage >= 1 ? parsedPage : 1;
+  const rangeStart = (historyPage - 1) * HISTORY_PAGE_SIZE;
+  const rangeEnd = rangeStart + HISTORY_PAGE_SIZE - 1;
+
   const [hub, supabase] = await Promise.all([
     getSellerHubData(session, "all"),
     createSupabaseServerClient(),
   ]);
 
+  let bankAvailable = false;
   let activeBankSummary: string | null = null;
+  let activeBankDetails: {
+    bankName: string;
+    accountNumberMasked: string;
+    accountHolderName: string;
+  } | null = null;
+  let historyAvailable = false;
+  let totalHistoryCount = 0;
   let withdrawals: SellerWithdrawalHistoryItem[] = [];
 
   if (supabase && session.profile?.id) {
+    let historyQuery = supabase
+      .from("payout_requests")
+      .select(
+        "id,withdrawal_code,amount_sen,masked_bank_summary,status,transfer_ref,failure_reason,created_at,completed_at",
+        { count: "exact" }
+      )
+      .eq("seller_id", session.profile.id);
+
+    if (statusFilter === "processing") {
+      historyQuery = historyQuery.in("status", [
+        "pending",
+        "processing",
+        "reconciliation_required",
+      ]);
+    } else if (statusFilter === "paid") {
+      historyQuery = historyQuery.eq("status", "paid");
+    } else if (statusFilter === "failed") {
+      historyQuery = historyQuery.in("status", ["failed", "rejected"]);
+    }
+
     const [bankRes, wdrRes] = await Promise.all([
       supabase
         .from("seller_payout_accounts")
@@ -47,28 +102,36 @@ export default async function SellerWithdrawalsPage() {
         )
         .eq("seller_id", session.profile.id)
         .maybeSingle(),
-      supabase
-        .from("payout_requests")
-        .select(
-          "id,withdrawal_code,amount_sen,masked_bank_summary,status,transfer_ref,failure_reason,created_at,completed_at"
-        )
-        .eq("seller_id", session.profile.id)
+      historyQuery
         .order("created_at", { ascending: false })
-        .limit(50),
+        .order("id", { ascending: false })
+        .range(rangeStart, rangeEnd),
     ]);
 
-    const b = bankRes.data as {
-      bank_name: string;
-      account_holder_name: string;
-      account_number_masked: string | null;
-      validation_status: string | null;
-      is_active: boolean | null;
-    } | null;
-    if (b && b.is_active === true && b.validation_status === "validated") {
-      activeBankSummary = `${b.bank_name} · ${b.account_number_masked || "****"} (${b.account_holder_name})`;
+    if (!bankRes.error) {
+      bankAvailable = true;
+      const b = bankRes.data as {
+        bank_name: string;
+        account_holder_name: string;
+        account_number_masked: string | null;
+        validation_status: string | null;
+        is_active: boolean | null;
+      } | null;
+      if (b && b.is_active === true && b.validation_status === "validated") {
+        const masked = b.account_number_masked || "****";
+        activeBankSummary = `${b.bank_name} · ${masked} (${b.account_holder_name})`;
+        activeBankDetails = {
+          bankName: b.bank_name,
+          accountNumberMasked: masked,
+          accountHolderName: b.account_holder_name,
+        };
+      }
     }
 
-    if (!wdrRes.error && wdrRes.data) {
+    if (!wdrRes.error && Array.isArray(wdrRes.data)) {
+      historyAvailable = true;
+      totalHistoryCount =
+        typeof wdrRes.count === "number" ? wdrRes.count : wdrRes.data.length;
       withdrawals = (
         wdrRes.data as Array<{
           id: string;
@@ -97,22 +160,17 @@ export default async function SellerWithdrawalsPage() {
   }
 
   return (
-    <div className="mx-auto w-full max-w-[1200px] space-y-6 px-4 py-6 sm:px-6 lg:px-10">
-      <SellerNav newOrderCount={hub.newOrderCount} />
-      <div>
-        <h1 className="text-2xl font-extrabold tracking-[-0.02em] text-[#14121A] sm:text-3xl">
-          Earnings &amp; Withdrawals
-        </h1>
-        <p className="mt-1 text-sm text-[#6B6779]">
-          Completed order earnings enter a 3-day (72-hour) Buyer Protection
-          Reserve before becoming automatically withdrawable.
-        </p>
-      </div>
-      <SellerWithdrawalsClient
-        financials={hub.financials}
-        activeBankSummary={activeBankSummary}
-        withdrawals={withdrawals}
-      />
-    </div>
+    <SellerWithdrawalsClient
+      financials={hub.financials}
+      bankAvailable={bankAvailable}
+      activeBankSummary={activeBankSummary}
+      activeBankDetails={activeBankDetails}
+      historyAvailable={historyAvailable}
+      withdrawals={withdrawals}
+      totalHistoryCount={totalHistoryCount}
+      historyPage={historyPage}
+      historyPageSize={HISTORY_PAGE_SIZE}
+      historyStatusFilter={statusFilter}
+    />
   );
 }

@@ -6,13 +6,19 @@ interface ListingImageProps {
   src: string | null;
   alt: string;
   fallback: React.ReactNode;
+  fit?: "cover" | "contain";
 }
 
 /**
  * Renders public Supabase Storage photos and degrades cleanly to the
  * editorial fallback frame if a path is invalid or unavailable.
  */
-export function ListingImage({ src, alt, fallback }: ListingImageProps) {
+export function ListingImage({
+  src,
+  alt,
+  fallback,
+  fit = "cover",
+}: ListingImageProps) {
   const [failed, setFailed] = useState(false);
 
   if (!src || failed) {
@@ -25,7 +31,7 @@ export function ListingImage({ src, alt, fallback }: ListingImageProps) {
       src={src}
       alt={alt}
       onError={() => setFailed(true)}
-      className="h-full w-full object-cover"
+      className={`h-full w-full ${fit === "contain" ? "object-contain p-2" : "object-cover"}`}
     />
   );
 }

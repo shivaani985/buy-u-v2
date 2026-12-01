@@ -1,0 +1,56 @@
+# SH06-A Seller Disputes correction report
+
+This pass corrected financial presentation, case retrieval and evidence handling within the existing Seller Disputes layout. Buyer and Admin order surfaces only received the shared functional changes. The ledger, settlement rules, withdrawal calculation, application roles, RLS, storage policies and migrations were preserved.
+
+## Findings and disposition
+
+| SH06 audit finding | Status | Result |
+| --- | --- | --- |
+| Release to Seller describes the previous stage and schedule | Fixed | **Payment Released to Seller** is role-neutral. The shared card ties current-policy copy to the order's persisted settlement timestamp matching this decision or refund completion, rather than its current status. A historical decision retains the historical explanation. |
+| Partial refund fallback subtracts buyer refund; case and order details disagree | Fixed | Deduction comes from the succeeded refund record. Seller Order Details also confirms it against its existing posted-adjustment read. It shows unavailable when required records disagree or are missing. Approved amount, buyer refund, commission reversal, deduction and execution timestamp are labelled separately. |
+| Missing or conflicting refund records appear final; case resolution and settlement are conflated | Fixed | Completion requires both `executed` and a linked `succeeded` refund, with amount agreement when both amounts are present. Pending, processing, failed and reconciliation remain distinct. A missing or inconsistent record keeps the financial display conservative. Case tabs still use Open, Under Review and Resolved. |
+| “Available for payout” overstates the remaining balance | Fixed | The case list uses **Earnings Hold Ended** when the time hold has cleared. Seller Order Details shows a per-order eligible amount only with verified payment, released protection, no blocking dispute/refund, confirmed adjustments and known allocations. Paid and reserved allocations are subtracted. Processing payouts still have reserved allocation rows under the existing schema. |
+| Latest 100 orders hide older cases and undercount Overview | Fixed | The cookie-backed client pages cases through an inner join on the owned order. Sort is case creation descending, then ID. Exact counts are checked page by page for cases and related records. The seller-scoped order, item, refund and profile reads report failure. Overview shows **Unavailable** and suppresses **All caught up** on a failed dispute read. |
+| In-flight uploads, unreported failures and duplicate submits | Fixed | Buyer/seller report and response forms block submission through upload and unresolved file errors. Retrying or removing a failed selection preserves draft text and successful uploads. Submitted and staged photos are marked. A synchronous per-form or per-case lock prevents concurrent submissions. |
+| Storage list failure and metadata-only validation | Fixed | The endpoint fails closed if it cannot check the upload limit and confirms the existing JPEG/PNG/WebP signature matches the MIME type. Signature checking is not a full image decode. |
+| Staged and removed evidence visible beyond the uploader | Fixed in the application endpoint | The uploader can preview their own staged proof. The other order participant and an active admin must have a matching submitted case reference before a signed URL is issued. Unrelated accounts remain excluded. Existing objects are retained. An already issued signed URL can still work until its existing five-minute expiry. |
+| Abandoned/removed uploads consume quota; concurrent requests can race the cap | Deferred, separate approval required | The application cap still counts stored objects. Storage listing and upload are separate, so it cannot guarantee the cap across concurrent requests. No cleanup was run. See proposal below. |
+| Buyer-only page/empty copy, generic handover prompt | Fixed | The page describes reports from either side, filtered empty states use separate wording, and the response prompt applies to both products and services. Report/response roles, reasons and eligibility stay in the existing workflow. |
+| Collection and variation presentation; duplicate details; no case deep link/search | Deferred | These are SH06-B presentation changes. The existing case list and SH01 navigation remain. The seller order view removed its duplicate, potentially inconsistent refund badge when the authoritative case is available. |
+| Status tabs, timeline semantics, truncation and weak inactive text | Fixed in source | Native pressed buttons provide keyboard-operable status filters. Timeline exposes its current step and allows date wrapping. Inactive timeline text is darker, and evidence removal targets are larger with visible upload focus. Responsive and assistive-technology behaviour was not browser-tested. |
+| Time-dependent status, mixed timezone and universal 72-hour copy | Fixed | The seller list uses a server time snapshot and no hydration suppression. Dispute dates use Asia/Kuala_Lumpur. Protection uses the saved deadline and settlement marker with the existing 72-hour fallback. Missing review dates stay blank. The expired-window error refers to the recorded deadline. |
+| Review stage, participant roles, private attachments, PIN and physical return retirement | Already Correct at the business-rule layer | These rules stay in the existing RPCs and route gates. Administrative completion alone still establishes neither handover nor verified delivery. No physical return, stock or financial mutation was added. |
+| Production storage races, widescale paging and browser interactions | Unverified | Tests are isolated fixtures and hosted checks are read-only. Separate HTTP pages are not a transactional snapshot. Same-count changes across pages are not guaranteed detectable. |
+
+## Financial reconciliation
+
+| Scenario | Previous display | Corrected display |
+| --- | --- | --- |
+| RM100.00 original subtotal, RM2.00 commission, RM98.00 seller net, RM20.00 successful partial refund | RM78.40 with the right row; RM78.00 fallback without it | RM78.40 adjusted net, with RM20.00 buyer refund, RM0.40 reversal and RM19.60 seller deduction. Missing required evidence displays unavailable. |
+| Same successful refund with RM60.00 allocated | Case could imply all RM78.40 was available | Case says **Earnings Hold Ended**. Order Details can show RM18.40 eligible from the order when its reads confirm the remaining amount. Fully allocated orders show zero remaining. |
+| Pending, processing, failed or uncertain refund | Approval and completion states could be ambiguous | Separate financial status and **Earnings Frozen**. No successful deduction or release is implied. |
+| Legacy 168-hour deadline and current final settlement | Old schedule text applied to both | The recorded legacy hold stays in effect where applicable. A current-policy final settlement ends the time hold at its own persisted instant. No timestamps are overwritten. |
+
+Read-only reconciliation of the authorized `examiner.seller` sample at **28 November 2026, 10:24 MYT** found **31 orders and 11 owned cases**. There was **1 Open, 0 Under Review, 10 Resolved**, including 3 seller-reported cases and 5 attributable recorded final settlements. Independent SQL and the corrected display helper agreed on **RM9.80** and **RM5.88** adjusted earnings for the two successful partial refunds, using stored deductions of RM4.90 and RM3.92. The QA account had no cases beyond the first 100 orders. The historical-order and 500-row page boundaries were tested locally.
+
+Hosted metadata confirmed the authenticated role can select the relevant refund fields and the order settlement timestamp. `settlement_policy_applied`, posted adjustments and payout allocations are outside that role's grants. The case list stays on the cookie-backed client. The order details use their existing service reads, explicitly scoped to the owned order and seller and checked for completeness. The evidence bucket is private. No hosted case, evidence or finance record was modified.
+
+## Evidence follow-up for separate approval
+
+1. Use a durable, atomic per-participant/order slot reservation for staged uploads, with retry idempotency and an explicit lifecycle from reserved to staged to submitted. Decide whether the five-file policy applies to active attachments or all historical files. Keep preserved history outside an active-slot quota if that interpretation is approved.
+2. Establish authoritative submitted references and an auditable retention policy before adding reclamation. Only confirmed unreferenced staged objects should qualify for any expiry. Preserve legacy, superseded and referenced objects when their history cannot be proved safe to remove.
+3. Regression-test simultaneous uploads across tabs and server instances, timeout/retry, fifth-slot races, exceptions and cancel/remove, resubmission with retained evidence, and legacy evidence retention. Test owner, counterparty, admin and unrelated access, including failed reference queries, signed URL expiry, and direct storage permissions in an isolated environment.
+
+## Verification
+
+- **38 tests passed** across the new SH06-A fixtures, existing disputes, financial ecosystem and Seller Overview suites. Fixtures cover seller/buyer reports, refund lifecycle and inconsistent records, stored deadlines, allocations, complete pagination and related failures, role and ownership isolation, upload block/retry/remove, file signatures, quota-read errors and private evidence access.
+- TypeScript, targeted ESLint, production build in an isolated Windows copy and diff whitespace checks passed. Browser layout, real upload transport, direct storage access against a hosted identity and production race conditions were not exercised. Existing SQL tests inspect source and verifier parity; hosted verifiers and migrations were not executed.
+
+## Modified files
+
+- [Seller Disputes route](../../src/app/seller/disputes/page.tsx), [case list](../../src/components/seller/SellerDisputesClient.tsx), [shared detail card](../../src/components/disputes/DisputeDetailCard.tsx), [Seller Order Details](../../src/components/orders/SellerOrderDetails.tsx).
+- [Dispute data](../../src/lib/disputes/data.ts), [financial and display helpers](../../src/lib/disputes/validation.ts), [pagination](../../src/lib/orders/read.ts), [order details data](../../src/lib/orders/seller-data.ts), [Overview data](../../src/lib/seller/overview-data.ts), [Needs Attention](../../src/components/seller/dashboard/NeedsAttentionPanel.tsx).
+- [Evidence endpoint](../../src/app/api/disputes/evidence/route.ts), [uploader](../../src/components/disputes/DisputeEvidenceUploader.tsx), [report form](../../src/components/disputes/OrderDisputeReport.tsx), [buyer response form](../../src/components/disputes/OrderDisputeResponse.tsx), [action feedback](../../src/app/disputes/actions.ts).
+- [SH06-A tests](../../scripts/seller-disputes-repair.test.mjs), [existing dispute tests](../../scripts/phase6d1-disputes.test.mjs), and this correction report.
+
+Verified against the [SH06 audit](./SELLER-DISPUTES-UI-AUDIT.md) and the local [FOD07-H settlement SQL](../sql/phase-fod07h-remove-physical-returns.sql). Stopped before SH06-B.

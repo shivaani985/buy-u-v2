@@ -1,5 +1,6 @@
 import { foodAvailability, type FoodTerms } from "@/lib/food";
 import { resolvePublicStorageUrl } from "@/lib/format";
+import { readOrderPages, readOrderRelations } from "@/lib/orders/read";
 import { getPublicSupabaseEnv } from "@/lib/supabase/env";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { getServerServiceClient } from "@/lib/supabase/service";
@@ -7,10 +8,12 @@ import type { AuthSessionSummary, Category } from "@/types/marketplace";
 import {
   computeSellerFinancials,
   type RawCheckoutSession,
+  type RawFinancialAdjustment,
   type RawOrderDispute,
   type RawOrderItem,
   type RawOrderRefund,
   type RawPayment,
+  type RawPayoutAllocation,
   type RawPayoutRequest,
   type RawSellerOrder,
   type SalesRange,
@@ -45,6 +48,11 @@ export interface SellerListingSummary {
   foodStatus?: string;
   foodCutoff?: string | null;
   canCloseFood?: boolean;
+  availabilityMode?: string | null;
+  hasVariants?: boolean;
+  minPriceSen?: number;
+  maxPriceSen?: number;
+  createdAt?: string;
   id: string;
   title: string;
   kind: string;
@@ -79,6 +87,7 @@ export interface SellerHubData {
     other: number;
   };
   payout: MaskedPayoutStatus;
+  payoutAccountAvailable: boolean;
   financials: SellerFinancialSummary;
   newOrderCount: number;
   error?: string;
@@ -88,9 +97,11 @@ export async function getSellerHubData(
   session: AuthSessionSummary,
   range: SalesRange = "7d"
 ): Promise<SellerHubData> {
+  const serverNow = new Date();
   const unavailableFinancials: SellerFinancialSummary = {
     available: false,
     unavailableReason: "Financial summary unavailable.",
+    asOf: serverNow.toISOString(),
     range,
     totalSalesSen: 0,
     executedRefundsSen: 0,
@@ -98,10 +109,13 @@ export async function getSellerHubData(
     pendingSettlementSen: 0,
     protectionReserveSen: 0,
     nextProtectionReleaseAt: null,
+    nextProtectionReleaseAmountSen: 0,
+    protectionDeadlineUnavailable: false,
     frozenDisputeSen: 0,
     availableForPayoutSen: 0,
     reservedWithdrawalsSen: 0,
     totalPaidOutSen: 0,
+    outstandingEarningsSen: 0,
     failedWithdrawalCount: 0,
     commissionTotalSen: 0,
     commissionReversalSen: 0,
@@ -116,6 +130,7 @@ export async function getSellerHubData(
     listings: [],
     counts: { total: 0, published: 0, draft: 0, soldOut: 0, other: 0 },
     payout: maskPayoutAccount(null),
+    payoutAccountAvailable: false,
     financials: unavailableFinancials,
     newOrderCount: 0,
   };
@@ -157,11 +172,12 @@ export async function getSellerHubData(
     supabase
       .from("listings")
       .select(
-        "id, title, kind, is_food, availability_mode, packaged_food_acknowledged, food_event_closed_at, preorder_close_at, pickup_window_start, pickup_window_end, category_id, collection_area_id, price_sen, quantity, reserved_quantity, status, condition, image_paths, published_at, updated_at"
+        "id, title, kind, is_food, availability_mode, packaged_food_acknowledged, food_event_closed_at, preorder_close_at, pickup_window_start, pickup_window_end, category_id, collection_area_id, price_sen, quantity, reserved_quantity, status, condition, image_paths, published_at, created_at, updated_at"
       )
       .eq("seller_id", userId)
+      .neq("kind", "free")
       .order("updated_at", { ascending: false })
-      .limit(50),
+      .limit(200),
     supabase
       .from("seller_payout_accounts")
       .select(
@@ -171,20 +187,31 @@ export async function getSellerHubData(
       .maybeSingle(),
     supabase.from("categories").select("id, name").eq("active", true),
     supabase.from("collection_areas").select("id, name").eq("active", true),
-    supabase
-      .from("orders")
-      .select(
-        "id, order_code, buyer_id, checkout_session_id, subtotal_sen, commission_sen, seller_net_sen, total_paid_sen, status, paid_at, completed_at, protection_expires_at, created_at"
-      )
-      .eq("seller_id", userId)
-      .order("created_at", { ascending: false })
-      .limit(100),
-    supabase
-      .from("payout_requests")
-      .select("id, amount_sen, status, processed_at, created_at")
-      .eq("seller_id", userId)
-      .order("created_at", { ascending: false })
-      .limit(100),
+    readOrderPages<RawSellerOrder>(
+      (start, end) =>
+        supabase
+          .from("orders")
+          .select(
+            "id, order_code, buyer_id, checkout_session_id, subtotal_sen, commission_sen, seller_net_sen, total_paid_sen, status, paid_at, completed_at, protection_expires_at, dispute_settled_at, created_at",
+            { count: "exact" }
+          )
+          .eq("seller_id", userId)
+          .order("id", { ascending: true })
+          .range(start, end),
+      true
+    ),
+    readOrderPages<RawPayoutRequest>(
+      (start, end) =>
+        supabase
+          .from("payout_requests")
+          .select("id, amount_sen, status, processed_at, created_at", {
+            count: "exact",
+          })
+          .eq("seller_id", userId)
+          .order("id", { ascending: true })
+          .range(start, end),
+      true
+    ),
   ]);
 
   const categoryMap = new Map<string, string>();
@@ -248,14 +275,64 @@ export async function getSellerHubData(
     condition: string | null;
     image_paths: string[] | null;
     published_at: string | null;
+    created_at?: string | null;
     updated_at: string;
   }>;
 
+  const variantsByListing = new Map<
+    string,
+    Array<{ price_sen: number | null; quantity: number; reserved_quantity: number }>
+  >();
+  if (rawListings.length > 0) {
+    const listingIds = rawListings.map((r) => r.id);
+    const { data: varRows } = await supabase
+      .from("listing_variants")
+      .select("listing_id, price_sen, quantity, reserved_quantity, active")
+      .in("listing_id", listingIds)
+      .eq("active", true);
+    for (const v of (varRows ?? []) as Array<{
+      listing_id: string;
+      price_sen: number | null;
+      quantity: number;
+      reserved_quantity: number;
+    }>) {
+      const list = variantsByListing.get(v.listing_id) ?? [];
+      list.push(v);
+      variantsByListing.set(v.listing_id, list);
+    }
+  }
+
   const listings: SellerListingSummary[] = rawListings.map((row) => {
-    const qty = typeof row.quantity === "number" ? row.quantity : 1;
-    const reserved =
+    const activeVariants = variantsByListing.get(row.id) ?? [];
+    const hasVariants = activeVariants.length > 0;
+    const basePriceSen = row.price_sen ?? 0;
+
+    let qty = typeof row.quantity === "number" ? row.quantity : 1;
+    let reserved =
       typeof row.reserved_quantity === "number" ? row.reserved_quantity : 0;
-    const availableStock = Math.max(0, qty - reserved);
+    let availableStock = Math.max(0, qty - reserved);
+    let minPriceSen = basePriceSen;
+    let maxPriceSen = basePriceSen;
+
+    if (hasVariants) {
+      qty = activeVariants.reduce((sum, v) => sum + (v.quantity ?? 0), 0);
+      reserved = activeVariants.reduce(
+        (sum, v) => sum + (v.reserved_quantity ?? 0),
+        0
+      );
+      availableStock = activeVariants.reduce(
+        (sum, v) => sum + Math.max(0, (v.quantity ?? 0) - (v.reserved_quantity ?? 0)),
+        0
+      );
+      const prices = activeVariants.map((v) =>
+        typeof v.price_sen === "number" && v.price_sen >= 0
+          ? v.price_sen
+          : basePriceSen
+      );
+      minPriceSen = Math.min(...prices);
+      maxPriceSen = Math.max(...prices);
+    }
+
     const foodStatus = row.is_food ? foodAvailability({
       availabilityMode: row.availability_mode,
       packagedAcknowledged: row.packaged_food_acknowledged,
@@ -270,12 +347,17 @@ export async function getSellerHubData(
       title: row.title,
       kind: row.kind,
       isFood: Boolean(row.is_food),
+      availabilityMode: row.availability_mode ?? null,
+      hasVariants,
+      minPriceSen,
+      maxPriceSen,
+      createdAt: row.created_at ?? row.updated_at,
       categoryId: row.category_id,
       categoryName: categoryMap.get(row.category_id) ?? "Campus Marketplace",
       collectionAreaName:
         (row.collection_area_id && areaMap.get(row.collection_area_id)) ||
         "UMSKAL, Labuan",
-      priceSen: row.price_sen ?? 0,
+      priceSen: minPriceSen,
       quantity: qty,
       reservedQuantity: reserved,
       foodStatus,
@@ -326,10 +408,17 @@ export async function getSellerHubData(
       : null
   );
 
+  const payoutAccountAvailable = !payoutRes.error;
   let financials: SellerFinancialSummary = unavailableFinancials;
-  if (!ordersRes.error && !payoutReqRes.error) {
-    const orders = (ordersRes.data ?? []) as RawSellerOrder[];
-    const payoutRequests = (payoutReqRes.data ?? []) as RawPayoutRequest[];
+  const service = getServerServiceClient();
+
+  if (!ordersRes.error && !payoutReqRes.error && ordersRes.data && payoutReqRes.data) {
+    const orders = [...ordersRes.data].sort(
+      (a, b) =>
+        Date.parse(b.created_at) - Date.parse(a.created_at) ||
+        b.id.localeCompare(a.id)
+    );
+    const payoutRequests = payoutReqRes.data;
     const orderIds = orders.map((o) => o.id);
     const checkoutSessionIds = Array.from(
       new Set(
@@ -339,60 +428,161 @@ export async function getSellerHubData(
       )
     );
 
-    let orderItems: RawOrderItem[] = [];
-    let payments: RawPayment[] = [];
-    let checkoutSessions: RawCheckoutSession[] = [];
-    let disputes: RawOrderDispute[] = [];
-    let refunds: RawOrderRefund[] = [];
-
-    if (orderIds.length > 0) {
-      const service = getServerServiceClient();
-      const [itemsRes, paymentsRes, disputesRes, refundsRes, csRes] =
-        await Promise.all([
-          supabase
-            .from("order_items")
-            .select("order_id, title_snapshot, quantity")
-            .in("order_id", orderIds),
-          supabase
-            .from("payments")
-            .select("order_id, status, verified_at")
-            .in("order_id", orderIds),
-          supabase
-            .from("order_disputes")
-            .select("order_id, status, refund_amount_sen, refund_execution_status")
-            .in("order_id", orderIds),
-          supabase
-            .from("order_refunds")
-            .select(
-              "order_id, refund_amount_sen, commission_reversal_sen, seller_deduction_sen, status"
+    if (!service && (orderIds.length > 0 || payoutRequests.length > 0)) {
+      financials = {
+        ...unavailableFinancials,
+        unavailableReason:
+          "Authoritative financial verification service is temporarily unavailable.",
+      };
+    } else {
+      const [
+        itemsRes,
+        paymentsRes,
+        disputesRes,
+        refundsRes,
+        csRes,
+        adjustmentsRes,
+        allocationsRes,
+      ] = await Promise.all([
+        orderIds.length > 0
+          ? readOrderRelations<RawOrderItem>(
+              orderIds,
+              (batch, start, end) =>
+                supabase
+                  .from("order_items")
+                  .select("order_id, title_snapshot, quantity", {
+                    count: "exact",
+                  })
+                  .in("order_id", batch)
+                  .order("id", { ascending: true })
+                  .range(start, end),
+              true
             )
-            .in("order_id", orderIds),
-          checkoutSessionIds.length > 0 && service
-            ? service
-                .from("checkout_sessions")
-                .select("id, buyer_id, status, payment_status, paid_at")
-                .in("id", checkoutSessionIds)
-            : Promise.resolve({ data: [], error: null }),
-        ]);
-      if (!itemsRes.error) orderItems = (itemsRes.data ?? []) as RawOrderItem[];
-      if (!paymentsRes.error) payments = (paymentsRes.data ?? []) as RawPayment[];
-      if (!disputesRes.error) disputes = (disputesRes.data ?? []) as RawOrderDispute[];
-      if (!refundsRes.error) refunds = (refundsRes.data ?? []) as RawOrderRefund[];
-      if (!csRes.error) {
-        checkoutSessions = (csRes.data ?? []) as RawCheckoutSession[];
+          : Promise.resolve({ data: [] as RawOrderItem[], error: null }),
+        orderIds.length > 0
+          ? readOrderRelations<RawPayment>(
+              orderIds,
+              (batch, start, end) =>
+                (service ?? supabase)
+                  .from("payments")
+                  .select("order_id, status, verified_at", { count: "exact" })
+                  .in("order_id", batch)
+                  .order("id", { ascending: true })
+                  .range(start, end),
+              true
+            )
+          : Promise.resolve({ data: [] as RawPayment[], error: null }),
+        orderIds.length > 0
+          ? readOrderRelations<RawOrderDispute>(
+              orderIds,
+              (batch, start, end) =>
+                supabase
+                  .from("order_disputes")
+                  .select("order_id, status, refund_amount_sen, refund_execution_status", {
+                    count: "exact",
+                  })
+                  .in("order_id", batch)
+                  .order("id", { ascending: true })
+                  .range(start, end),
+              true
+            )
+          : Promise.resolve({ data: [] as RawOrderDispute[], error: null }),
+        orderIds.length > 0
+          ? readOrderRelations<RawOrderRefund>(
+              orderIds,
+              (batch, start, end) =>
+                supabase
+                  .from("order_refunds")
+                  .select(
+                    "order_id, refund_amount_sen, commission_reversal_sen, seller_deduction_sen, status",
+                    { count: "exact" }
+                  )
+                  .in("order_id", batch)
+                  .order("id", { ascending: true })
+                  .range(start, end),
+              true
+            )
+          : Promise.resolve({ data: [] as RawOrderRefund[], error: null }),
+        checkoutSessionIds.length > 0 && service
+          ? readOrderRelations<RawCheckoutSession>(
+              checkoutSessionIds,
+              (batch, start, end) =>
+                service
+                  .from("checkout_sessions")
+                  .select("id, buyer_id, status, payment_status, paid_at", {
+                    count: "exact",
+                  })
+                  .in("id", batch)
+                  .order("id", { ascending: true })
+                  .range(start, end),
+              true
+            )
+          : Promise.resolve({ data: [] as RawCheckoutSession[], error: null }),
+        service && orderIds.length > 0
+          ? readOrderPages<RawFinancialAdjustment>(
+              (start, end) =>
+                service
+                  .from("financial_adjustments")
+                  .select("order_id, kind, amount_sen", { count: "exact" })
+                  .eq("seller_id", userId)
+                  .order("id", { ascending: true })
+                  .range(start, end),
+              true
+            )
+          : Promise.resolve({ data: [] as RawFinancialAdjustment[], error: null }),
+        service && (orderIds.length > 0 || payoutRequests.length > 0)
+          ? readOrderPages<RawPayoutAllocation>(
+              (start, end) =>
+                service
+                  .from("payout_allocations")
+                  .select("payout_request_id, order_id, allocated_sen, status", {
+                    count: "exact",
+                  })
+                  .eq("seller_id", userId)
+                  .order("id", { ascending: true })
+                  .range(start, end),
+              true
+            )
+          : Promise.resolve({ data: [] as RawPayoutAllocation[], error: null }),
+      ]);
+
+      if (
+        itemsRes.error ||
+        paymentsRes.error ||
+        disputesRes.error ||
+        refundsRes.error ||
+        csRes.error ||
+        adjustmentsRes.error ||
+        allocationsRes.error ||
+        !itemsRes.data ||
+        !paymentsRes.data ||
+        !disputesRes.data ||
+        !refundsRes.data ||
+        !csRes.data ||
+        !adjustmentsRes.data ||
+        !allocationsRes.data
+      ) {
+        financials = {
+          ...unavailableFinancials,
+          unavailableReason:
+            "Unable to load complete verified financial records right now.",
+        };
+      } else {
+        financials = computeSellerFinancials({
+          orders,
+          orderItems: itemsRes.data,
+          payments: paymentsRes.data,
+          checkoutSessions: csRes.data,
+          payoutRequests,
+          payoutAllocations: allocationsRes.data,
+          financialAdjustments: adjustmentsRes.data,
+          disputes: disputesRes.data,
+          refunds: refundsRes.data,
+          range,
+          now: serverNow,
+        });
       }
     }
-
-    financials = computeSellerFinancials({
-      orders,
-      orderItems,
-      payments,
-      checkoutSessions,
-      payoutRequests,
-      disputes,
-      refunds,
-      range,
-    });
   } else {
     financials = {
       ...unavailableFinancials,
@@ -403,7 +593,7 @@ export async function getSellerHubData(
 
   const error = storefrontRes.error?.message || listingsRes.error?.message;
   const newOrderCount = !ordersRes.error
-    ? ((ordersRes.data ?? []) as RawSellerOrder[]).filter(
+    ? (ordersRes.data ?? []).filter(
         (o) => o.status === "paid" && Boolean(o.paid_at)
       ).length
     : 0;
@@ -413,6 +603,7 @@ export async function getSellerHubData(
     listings,
     counts,
     payout,
+    payoutAccountAvailable,
     financials,
     newOrderCount,
     error,

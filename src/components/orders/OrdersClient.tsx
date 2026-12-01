@@ -20,10 +20,11 @@ export function OrdersClient({ pendingCheckouts, orders, serverNow }: {
       getUnreviewedItems(order).length === 0 &&
       order.reviews.some((r) => !r.hidden);
     return {
-      id: order.id, code: order.orderCode, name: order.sellerName, status: order.status, createdAt: order.createdAt,
+      id: order.id, code: order.orderCode, name: order.sellerName, sellerLogoUrl: order.sellerLogoUrl ?? null, status: order.status, createdAt: order.createdAt,
       amount: order.totalPaidSen, deadline: order.paymentDeadline, paymentStatus: order.latestPayment?.status,
       hasFinancialIssue: isBuyerOrderBlocked(order), refundStatus: order.refund?.status,
       items: order.items.map(preview), isService: order.isServiceOrder,
+      completionMethod: order.completionMethod,
       canReview: getUnreviewedItems(order).length > 0,
       hasEditableReview,
       repurchase: singleRepurchase,

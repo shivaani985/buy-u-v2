@@ -19,6 +19,7 @@ export interface RawSellerOrder {
   paid_at: string | null;
   completed_at: string | null;
   protection_expires_at?: string | null;
+  dispute_settled_at?: string | null;
   created_at: string;
 }
 
@@ -81,9 +82,23 @@ export interface RawOrderRefund {
   status: string;
 }
 
+export interface RawFinancialAdjustment {
+  order_id: string;
+  kind: string;
+  amount_sen: number;
+}
+
+export interface RawPayoutAllocation {
+  payout_request_id: string;
+  order_id: string;
+  allocated_sen: number;
+  status: string;
+}
+
 export interface SellerFinancialSummary {
   available: boolean;
   unavailableReason?: string;
+  asOf?: string;
   range: SalesRange;
   totalSalesSen: number;
   executedRefundsSen: number;
@@ -91,10 +106,13 @@ export interface SellerFinancialSummary {
   pendingSettlementSen: number;
   protectionReserveSen: number;
   nextProtectionReleaseAt: string | null;
+  nextProtectionReleaseAmountSen: number;
+  protectionDeadlineUnavailable: boolean;
   frozenDisputeSen: number;
   availableForPayoutSen: number;
   reservedWithdrawalsSen: number;
   totalPaidOutSen: number;
+  outstandingEarningsSen: number;
   failedWithdrawalCount: number;
   commissionTotalSen: number;
   commissionReversalSen: number;
@@ -116,6 +134,14 @@ const EXCLUDED_CANCELLED_STATUSES = new Set([
   "cancelled",
   "canceled",
   "refunded",
+  "expired",
+  "failed",
+  "pending_payment",
+]);
+
+const UNPAID_OR_CANCELLED_STATUSES = new Set([
+  "cancelled",
+  "canceled",
   "expired",
   "failed",
   "pending_payment",
@@ -189,6 +215,39 @@ function toDayKey(date: Date): string {
 
 const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
+function buildUnavailableSummary(
+  range: SalesRange,
+  now: Date,
+  reason: string
+): SellerFinancialSummary {
+  return {
+    available: false,
+    unavailableReason: reason,
+    asOf: now.toISOString(),
+    range,
+    totalSalesSen: 0,
+    executedRefundsSen: 0,
+    netSalesSen: 0,
+    pendingSettlementSen: 0,
+    protectionReserveSen: 0,
+    nextProtectionReleaseAt: null,
+    nextProtectionReleaseAmountSen: 0,
+    protectionDeadlineUnavailable: false,
+    frozenDisputeSen: 0,
+    availableForPayoutSen: 0,
+    reservedWithdrawalsSen: 0,
+    totalPaidOutSen: 0,
+    outstandingEarningsSen: 0,
+    failedWithdrawalCount: 0,
+    commissionTotalSen: 0,
+    commissionReversalSen: 0,
+    netCommissionSen: 0,
+    verifiedOrderCount: 0,
+    transactions: [],
+    chartPoints: [],
+  };
+}
+
 /**
  * Computes verified seller financial KPIs, chart points, and transaction rows
  * strictly from real database records. Never treats unpaid/pending_payment orders
@@ -200,6 +259,8 @@ export function computeSellerFinancials(input: {
   payments: RawPayment[];
   checkoutSessions?: RawCheckoutSession[];
   payoutRequests: RawPayoutRequest[];
+  payoutAllocations?: RawPayoutAllocation[];
+  financialAdjustments?: RawFinancialAdjustment[];
   disputes: RawOrderDispute[];
   refunds?: RawOrderRefund[];
   range: SalesRange;
@@ -238,7 +299,6 @@ export function computeSellerFinancials(input: {
   const blockingRefundOrders = new Set<string>();
   const BLOCKING_REFUND_STATUSES = new Set([
     "pending_execution",
-    "awaiting_return",
     "processing",
     "failed",
     "reconciliation_required",
@@ -260,25 +320,167 @@ export function computeSellerFinancials(input: {
     }
   }
 
+  // Authoritative posted financial adjustments (when supplied)
+  const adjustmentByOrder = new Map<
+    string,
+    { buyerRefund: number; commRev: number; sellerDeduct: number }
+  >();
+  if (input.financialAdjustments !== undefined) {
+    for (const fa of input.financialAdjustments) {
+      const kind = (fa.kind ?? "").toLowerCase();
+      const cur = adjustmentByOrder.get(fa.order_id) ?? {
+        buyerRefund: 0,
+        commRev: 0,
+        sellerDeduct: 0,
+      };
+      if (kind === "seller_earnings_deduction") {
+        cur.sellerDeduct += fa.amount_sen ?? 0;
+      } else if (kind === "commission_reversal") {
+        cur.commRev += fa.amount_sen ?? 0;
+      } else if (kind === "buyer_refund") {
+        cur.buyerRefund += fa.amount_sen ?? 0;
+      }
+      adjustmentByOrder.set(fa.order_id, cur);
+    }
+
+    // Validate consistency whenever both succeeded refunds and posted adjustments exist
+    const allAdjustedOrderIds = new Set([
+      ...refundByOrder.keys(),
+      ...adjustmentByOrder.keys(),
+    ]);
+    for (const orderId of allAdjustedOrderIds) {
+      const ref = refundByOrder.get(orderId);
+      const adj = adjustmentByOrder.get(orderId);
+      if (ref && adj) {
+        if (
+          ref.sellerDeduct !== adj.sellerDeduct ||
+          (adj.commRev > 0 && ref.commRev !== adj.commRev) ||
+          (adj.buyerRefund > 0 && ref.product !== adj.buyerRefund)
+        ) {
+          return buildUnavailableSummary(
+            input.range,
+            now,
+            "Refund records and posted financial adjustments do not match."
+          );
+        }
+      } else if (!ref && adj && adj.sellerDeduct > 0) {
+        refundByOrder.set(orderId, {
+          product: adj.buyerRefund,
+          commRev: adj.commRev,
+          sellerDeduct: adj.sellerDeduct,
+        });
+      }
+    }
+  }
+
   const frozenDisputeOrders = new Set<string>();
   const ACTIVE_DISPUTE_STATUSES = new Set(["open", "under_review"]);
   for (const d of input.disputes) {
     const ds = (d.status ?? "").toLowerCase();
     const execStatus = (d.refund_execution_status ?? "").toLowerCase();
-    if (execStatus === "pending_execution" || ACTIVE_DISPUTE_STATUSES.has(ds)) {
+    if (
+      execStatus === "pending_execution" ||
+      execStatus === "failed" ||
+      ACTIVE_DISPUTE_STATUSES.has(ds)
+    ) {
       frozenDisputeOrders.add(d.order_id);
     } else if (
       ds === "resolved" &&
       (d.refund_amount_sen ?? 0) > 0 &&
-      (execStatus === "" || execStatus === "executed") &&
+      (execStatus === "executed" || execStatus === "") &&
       !refundByOrder.has(d.order_id)
     ) {
-      // Fallback when caller passes legacy dispute without order_refunds rows
-      refundByOrder.set(d.order_id, {
-        product: d.refund_amount_sen ?? 0,
-        commRev: 0,
-        sellerDeduct: d.refund_amount_sen ?? 0,
-      });
+      // Never subtract buyer refund directly from seller earnings when seller deduction is missing
+      return buildUnavailableSummary(
+        input.range,
+        now,
+        "Missing authoritative seller refund deduction record."
+      );
+    }
+  }
+
+  let totalPaidOutSen = 0;
+  let reservedWithdrawalsSen = 0;
+  let failedWithdrawalCount = 0;
+  const payoutRequestById = new Map<string, RawPayoutRequest>();
+  for (const pr of input.payoutRequests) {
+    payoutRequestById.set(pr.id, pr);
+    const s = (pr.status ?? "").toLowerCase();
+    if (PAID_OUT_STATUSES.has(s)) {
+      totalPaidOutSen += pr.amount_sen ?? 0;
+    } else if (RESERVED_PAYOUT_STATUSES.has(s)) {
+      reservedWithdrawalsSen += pr.amount_sen ?? 0;
+    } else if (s === "failed") {
+      failedWithdrawalCount += 1;
+    }
+  }
+
+  // Allocation-backed per-order tracking & reconciliation against payout requests
+  const allocatedByOrder = new Map<string, number>();
+  const useAllocations = input.payoutAllocations !== undefined;
+  if (useAllocations) {
+    let reservedAllocTotal = 0;
+    let paidAllocTotal = 0;
+    const allocByRequest = new Map<string, { reserved: number; paid: number }>();
+
+    for (const pa of input.payoutAllocations ?? []) {
+      const s = (pa.status ?? "").toLowerCase();
+      const amt = pa.allocated_sen ?? 0;
+      if (s === "reserved") {
+        reservedAllocTotal += amt;
+        allocatedByOrder.set(pa.order_id, (allocatedByOrder.get(pa.order_id) ?? 0) + amt);
+        const cur = allocByRequest.get(pa.payout_request_id) ?? { reserved: 0, paid: 0 };
+        cur.reserved += amt;
+        allocByRequest.set(pa.payout_request_id, cur);
+      } else if (s === "paid") {
+        paidAllocTotal += amt;
+        allocatedByOrder.set(pa.order_id, (allocatedByOrder.get(pa.order_id) ?? 0) + amt);
+        const cur = allocByRequest.get(pa.payout_request_id) ?? { reserved: 0, paid: 0 };
+        cur.paid += amt;
+        allocByRequest.set(pa.payout_request_id, cur);
+      }
+      // Released allocations are intentionally excluded from reserved/paid totals
+    }
+
+    if (
+      reservedAllocTotal !== reservedWithdrawalsSen ||
+      paidAllocTotal !== totalPaidOutSen
+    ) {
+      return buildUnavailableSummary(
+        input.range,
+        now,
+        "Withdrawal requests and order payout allocations do not reconcile."
+      );
+    }
+
+    for (const pr of input.payoutRequests) {
+      const s = (pr.status ?? "").toLowerCase();
+      const rec = allocByRequest.get(pr.id) ?? { reserved: 0, paid: 0 };
+      if (RESERVED_PAYOUT_STATUSES.has(s)) {
+        if (rec.reserved !== (pr.amount_sen ?? 0) || rec.paid !== 0) {
+          return buildUnavailableSummary(
+            input.range,
+            now,
+            "Reserved withdrawal request does not match its order allocations."
+          );
+        }
+      } else if (PAID_OUT_STATUSES.has(s)) {
+        if (rec.paid !== (pr.amount_sen ?? 0) || rec.reserved !== 0) {
+          return buildUnavailableSummary(
+            input.range,
+            now,
+            "Paid withdrawal request does not match its order allocations."
+          );
+        }
+      } else if (s === "failed" || s === "rejected") {
+        if (rec.reserved !== 0 || rec.paid !== 0) {
+          return buildUnavailableSummary(
+            input.range,
+            now,
+            "Failed or rejected withdrawal still has active order allocations."
+          );
+        }
+      }
     }
   }
 
@@ -289,8 +491,18 @@ export function computeSellerFinancials(input: {
   let pendingSettlementSen = 0;
   let protectionReserveSen = 0;
   let nextProtectionReleaseMs: number | null = null;
+  let nextProtectionReleaseAmountSen = 0;
+  let protectionDeadlineUnavailable = false;
   let frozenDisputeSen = 0;
   let maturedCompletedNetSen = 0;
+  let allocatedAvailableForPayoutSen = 0;
+  let matchedOrderAllocTotal = 0;
+  let expectedActiveAllocTotal = 0;
+  if (useAllocations) {
+    for (const amt of allocatedByOrder.values()) {
+      expectedActiveAllocTotal += amt;
+    }
+  }
   let verifiedOrderCount = 0;
 
   // Prepare 7-day buckets ending at `now` in Asia/Kuala_Lumpur (UTC+8)
@@ -341,7 +553,11 @@ export function computeSellerFinancials(input: {
     const netSen = Math.max(0, (order.seller_net_sen ?? 0) - refundedSellerSen);
     const effectiveTs = order.paid_at ?? order.created_at;
     const effectiveMs = Date.parse(effectiveTs);
+    const inRange =
+      cutoffMs === null || (!Number.isNaN(effectiveMs) && effectiveMs >= cutoffMs);
 
+    const isPaidCohortOrder =
+      paymentVerified && !UNPAID_OR_CANCELLED_STATUSES.has(statusLower);
     const isVerifiedSale =
       paymentVerified && !EXCLUDED_CANCELLED_STATUSES.has(statusLower);
     const isFrozenDispute =
@@ -349,16 +565,19 @@ export function computeSellerFinancials(input: {
       frozenDisputeOrders.has(order.id) ||
       blockingRefundOrders.has(order.id);
 
-    if (paymentVerified && refundedProductSen > 0) {
-      executedRefundsSen += refundedProductSen;
-      commissionReversalSen += refundedCommSen;
+    // Matching paid-order cohort for original commission and commission reversals (includes fully refunded orders)
+    if (isPaidCohortOrder && inRange) {
+      commissionTotalSen += order.commission_sen ?? 0;
+      if (refundedProductSen > 0 || refundedCommSen > 0) {
+        executedRefundsSen += refundedProductSen;
+        commissionReversalSen += refundedCommSen;
+      }
     }
 
     if (isVerifiedSale) {
       // Range-scoped Total Sales
-      if (cutoffMs === null || (!Number.isNaN(effectiveMs) && effectiveMs >= cutoffMs)) {
+      if (inRange) {
         totalSalesSen += grossSen;
-        commissionTotalSen += order.commission_sen ?? 0;
         verifiedOrderCount += 1;
       }
 
@@ -368,27 +587,52 @@ export function computeSellerFinancials(input: {
       } else if (IN_PROGRESS_SETTLEMENT_STATUSES.has(statusLower)) {
         pendingSettlementSen += netSen;
       } else if (COMPLETED_STATUSES.has(statusLower)) {
+        const hasValidCompletedAt = Boolean(
+          order.completed_at && !Number.isNaN(Date.parse(order.completed_at))
+        );
         if (
+          hasValidCompletedAt &&
           isEligibleForWithdrawalRelease(
             order.completed_at,
             nowMs,
-            order.protection_expires_at
+            order.protection_expires_at,
+            order.dispute_settled_at
           )
         ) {
           maturedCompletedNetSen += netSen;
+          if (useAllocations) {
+            const orderAlloc = allocatedByOrder.get(order.id) ?? 0;
+            if (orderAlloc > netSen) {
+              return buildUnavailableSummary(
+                input.range,
+                now,
+                "Order payout allocations exceed adjusted order earnings."
+              );
+            }
+            allocatedAvailableForPayoutSen += netSen - orderAlloc;
+            matchedOrderAllocTotal += orderAlloc;
+          }
         } else {
           protectionReserveSen += netSen;
-          const expIso = getProtectionExpiresAt(
-            order.completed_at,
-            order.protection_expires_at
-          );
-          if (expIso) {
-            const expMs = Date.parse(expIso);
-            if (
-              !Number.isNaN(expMs) &&
-              (nextProtectionReleaseMs === null || expMs < nextProtectionReleaseMs)
+          if (netSen > 0) {
+            const expIso = hasValidCompletedAt
+              ? getProtectionExpiresAt(
+                  order.completed_at,
+                  order.protection_expires_at,
+                  order.dispute_settled_at
+                )
+              : null;
+            const expMs = expIso ? Date.parse(expIso) : Number.NaN;
+            if (!expIso || Number.isNaN(expMs)) {
+              protectionDeadlineUnavailable = true;
+            } else if (
+              nextProtectionReleaseMs === null ||
+              expMs < nextProtectionReleaseMs
             ) {
               nextProtectionReleaseMs = expMs;
+              nextProtectionReleaseAmountSen = netSen;
+            } else if (expMs === nextProtectionReleaseMs) {
+              nextProtectionReleaseAmountSen += netSen;
             }
           }
         }
@@ -416,27 +660,28 @@ export function computeSellerFinancials(input: {
     });
   }
 
-  let totalPaidOutSen = 0;
-  let reservedWithdrawalsSen = 0;
-  let failedWithdrawalCount = 0;
-  for (const pr of input.payoutRequests) {
-    const s = (pr.status ?? "").toLowerCase();
-    if (PAID_OUT_STATUSES.has(s)) {
-      totalPaidOutSen += pr.amount_sen ?? 0;
-    } else if (RESERVED_PAYOUT_STATUSES.has(s)) {
-      reservedWithdrawalsSen += pr.amount_sen ?? 0;
-    } else if (s === "failed") {
-      failedWithdrawalCount += 1;
-    }
+  if (useAllocations && matchedOrderAllocTotal !== expectedActiveAllocTotal) {
+    return buildUnavailableSummary(
+      input.range,
+      now,
+      "Payout allocations reference missing or ineligible orders."
+    );
   }
 
-  const availableForPayoutSen = Math.max(
-    0,
-    maturedCompletedNetSen - reservedWithdrawalsSen - totalPaidOutSen
-  );
+  const availableForPayoutSen = useAllocations
+    ? allocatedAvailableForPayoutSen
+    : Math.max(0, maturedCompletedNetSen - reservedWithdrawalsSen - totalPaidOutSen);
+
+  const outstandingEarningsSen =
+    pendingSettlementSen +
+    protectionReserveSen +
+    frozenDisputeSen +
+    availableForPayoutSen +
+    reservedWithdrawalsSen;
 
   return {
     available: true,
+    asOf: now.toISOString(),
     range: input.range,
     totalSalesSen,
     executedRefundsSen,
@@ -447,10 +692,13 @@ export function computeSellerFinancials(input: {
       nextProtectionReleaseMs !== null
         ? new Date(nextProtectionReleaseMs).toISOString()
         : null,
+    nextProtectionReleaseAmountSen,
+    protectionDeadlineUnavailable,
     frozenDisputeSen,
     availableForPayoutSen,
     reservedWithdrawalsSen,
     totalPaidOutSen,
+    outstandingEarningsSen,
     failedWithdrawalCount,
     commissionTotalSen,
     commissionReversalSen,

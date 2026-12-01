@@ -8,46 +8,177 @@ function malaysiaInput(value?: string | null) {
   return new Date(Date.parse(value) + 8 * 3600000).toISOString().slice(0, 16);
 }
 
-export function FoodAvailabilityFields({ initial, locked = false, typeLocked = false }: { initial?: FoodTerms; locked?: boolean; typeLocked?: boolean }) {
-  const [mode, setMode] = useState(initial?.availabilityMode === "pre_order" ? "pre_order" : "ready");
+export function FoodAvailabilityFields({
+  initial,
+  locked = false,
+  typeLocked = false,
+  onModeChange,
+}: {
+  initial?: FoodTerms;
+  locked?: boolean;
+  typeLocked?: boolean;
+  onModeChange?: (mode: "ready" | "pre_order") => void;
+}) {
+  const [mode, setMode] = useState<"ready" | "pre_order">(
+    initial?.availabilityMode === "pre_order" ? "pre_order" : "ready"
+  );
   const start = malaysiaInput(initial?.pickupWindowStart);
   const end = malaysiaInput(initial?.pickupWindowEnd);
-  const input = "mt-1 min-h-11 w-full rounded-xl border border-border-crisp bg-white px-3 text-sm";
+  const [packagedAcknowledged, setPackagedAcknowledged] = useState(
+    Boolean(initial?.packagedAcknowledged)
+  );
+  const [schedule, setSchedule] = useState({
+    cutoff: malaysiaInput(initial?.preorderCloseAt),
+    date: start.slice(0, 10),
+    start: start.slice(11),
+    end: end.slice(11),
+  });
+
+  function selectMode(next: "ready" | "pre_order") {
+    setMode(next);
+    onModeChange?.(next);
+  }
+
+  const input =
+    "mt-1.5 h-11 w-full rounded-xl border border-[#E2E0EB] bg-white px-3 text-sm text-[#14121A] transition-colors focus:border-[#4E2A84] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4E2A84] read-only:bg-[#F4F3F8] read-only:text-[#6B6779]";
+
   return (
-    <fieldset className="space-y-3 rounded-xl border border-border-crisp bg-[#F7F6FA] p-4 lg:col-span-2">
-      <legend className="px-1 text-sm font-bold text-ink">Food Availability</legend>
+    <fieldset className="space-y-3.5 rounded-2xl border border-[#E2E0EB] bg-[#FAF9FC] p-4 sm:col-span-2">
+      <legend className="px-1.5 text-[13.5px] font-semibold text-[#14121A]">
+        Food Availability
+      </legend>
       <input type="hidden" name="availabilityMode" value={mode} />
-      <div className="grid gap-2 sm:grid-cols-2">
-        {([{ value: "ready", label: "Packaged Food", detail: "Shelf-stable packaged food available for immediate purchase." },
-           { value: "pre_order", label: "Pre-order Food", detail: "Freshly prepared food for scheduled collection." }] as const).map((option) => (
-          <label key={option.value} className={`flex gap-2 rounded-xl border bg-white p-3 ${mode === option.value ? "border-[#4E2A84]" : "border-border-crisp"}`}>
-            <input type="radio" name="foodAvailabilityChoice" checked={mode === option.value}
-              disabled={locked || typeLocked} onChange={() => setMode(option.value)} className="mt-1 accent-[#4E2A84]" />
-            <span><span className="block text-sm font-bold">{option.label}</span><span className="text-xs text-ink-secondary">{option.detail}</span></span>
+
+      <div className="grid gap-2.5 sm:grid-cols-2">
+        {(
+          [
+            {
+              value: "ready",
+              label: "Packaged Food",
+              detail:
+                "Shelf-stable packaged food available for immediate purchase.",
+            },
+            {
+              value: "pre_order",
+              label: "Pre-order Food",
+              detail: "Freshly prepared food for scheduled collection.",
+            },
+          ] as const
+        ).map((option) => (
+          <label
+            key={option.value}
+            className={`flex cursor-pointer gap-2.5 rounded-xl border bg-white p-3.5 transition-colors ${
+              mode === option.value
+                ? "border-[#4E2A84] bg-[#F7F3FC]/60 ring-1 ring-[#4E2A84]/15"
+                : "border-[#E2E0EB] hover:border-[#4E2A84]/40"
+            } ${locked || typeLocked ? "cursor-not-allowed opacity-75" : ""}`}
+          >
+            <input
+              type="radio"
+              name="foodAvailabilityChoice"
+              checked={mode === option.value}
+              disabled={locked || typeLocked}
+              onChange={() => selectMode(option.value)}
+              className="mt-1 accent-[#4E2A84]"
+            />
+            <span>
+              <span className="block text-[13.5px] font-semibold text-[#14121A]">
+                {option.label}
+              </span>
+              <span className="mt-0.5 block text-xs leading-relaxed text-[#5B5668]">
+                {option.detail}
+              </span>
+            </span>
           </label>
         ))}
       </div>
+
       {mode === "ready" ? (
-        <div>
-          <label className="flex items-start gap-2 text-sm">
-            <input type="checkbox" name="packagedFoodAcknowledged" defaultChecked={initial?.packagedAcknowledged}
-              className="mt-1 accent-[#4E2A84]" />
-            I confirm this product is commercially packaged, shelf-stable and within its labelled expiry or best-before date.
+        <div className="space-y-1.5">
+          <label className="flex cursor-pointer items-start gap-2.5 text-[13px] leading-snug text-[#14121A]">
+            <input
+              type="checkbox"
+              name="packagedFoodAcknowledged"
+              checked={packagedAcknowledged}
+              onChange={(event) =>
+                setPackagedAcknowledged(event.target.checked)
+              }
+              className="mt-0.5 h-4 w-4 rounded accent-[#4E2A84]"
+            />
+            <span>
+              I confirm this product is commercially packaged, shelf-stable and
+              within its labelled expiry or best-before date.
+            </span>
           </label>
-          <p className="mt-1 text-xs text-ink-secondary">Freshly prepared and perishable food must use Pre-order Food.</p>
+          <p className="pl-6 text-xs text-[#6B6779]">
+            Freshly prepared and perishable food must use Pre-order Food.
+          </p>
         </div>
       ) : (
-        <div className="grid gap-3 text-sm font-semibold sm:grid-cols-2 lg:grid-cols-4">
-          <label>Order cutoff (MYT)<input name="preorderCloseAt" type="datetime-local" readOnly={locked}
-            defaultValue={malaysiaInput(initial?.preorderCloseAt)} className={input} /></label>
-          <label>Collection date<input name="collectionDate" type="date" readOnly={locked} defaultValue={start.slice(0, 10)} className={input} /></label>
-          <label>Collection start<input name="collectionStart" type="time" readOnly={locked} defaultValue={start.slice(11)} className={input} /></label>
-          <label>Collection end<input name="collectionEnd" type="time" readOnly={locked} defaultValue={end.slice(11)} className={input} /></label>
+        <div className="grid gap-3 text-xs font-semibold text-[#4A4656] sm:grid-cols-2 lg:grid-cols-4">
+          <label>
+            Order cutoff (MYT)
+            <input
+              name="preorderCloseAt"
+              type="datetime-local"
+              readOnly={locked}
+              value={schedule.cutoff}
+              onChange={(event) =>
+                setSchedule({ ...schedule, cutoff: event.target.value })
+              }
+              className={input}
+            />
+          </label>
+          <label>
+            Collection date
+            <input
+              name="collectionDate"
+              type="date"
+              readOnly={locked}
+              value={schedule.date}
+              onChange={(event) =>
+                setSchedule({ ...schedule, date: event.target.value })
+              }
+              className={input}
+            />
+          </label>
+          <label>
+            Collection start
+            <input
+              name="collectionStart"
+              type="time"
+              readOnly={locked}
+              value={schedule.start}
+              onChange={(event) =>
+                setSchedule({ ...schedule, start: event.target.value })
+              }
+              className={input}
+            />
+          </label>
+          <label>
+            Collection end
+            <input
+              name="collectionEnd"
+              type="time"
+              readOnly={locked}
+              value={schedule.end}
+              onChange={(event) =>
+                setSchedule({ ...schedule, end: event.target.value })
+              }
+              className={input}
+            />
+          </label>
         </div>
       )}
-      {mode === "pre_order" && <p className="text-xs text-ink-secondary">
-        {locked ? "This schedule is locked." : "Quantity is the number of portions you can prepare."} Create a new listing for another event.
-      </p>}
+
+      {mode === "pre_order" ? (
+        <p className="text-xs text-[#5B5668]">
+          {locked
+            ? "This schedule is locked."
+            : "Quantity is the number of portions you can prepare."}{" "}
+          Create a new listing for another event.
+        </p>
+      ) : null}
     </fieldset>
   );
 }

@@ -100,6 +100,7 @@ export async function toggleFavouriteAction(
 
     revalidatePath(`/listings/${listingId}`);
     revalidatePath("/marketplace");
+    revalidatePath("/");
     return {
       ok: true,
       isFavourited: false,
@@ -116,6 +117,7 @@ export async function toggleFavouriteAction(
     // Handle idempotent race (already inserted by another tab)
     if (insertErr.code === "23505") {
       revalidatePath(`/listings/${listingId}`);
+      revalidatePath("/");
       return {
         ok: true,
         isFavourited: true,
@@ -130,6 +132,7 @@ export async function toggleFavouriteAction(
 
   revalidatePath(`/listings/${listingId}`);
   revalidatePath("/marketplace");
+  revalidatePath("/");
   return {
     ok: true,
     isFavourited: true,

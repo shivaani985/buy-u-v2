@@ -492,8 +492,30 @@ export function validateListingEditInput(input: ListingEditValidationInput) {
 /**
  * Maps PostgreSQL RPC errors (including optimistic concurrency conflicts) to safe user messages.
  */
-export function mapAtomicUpdateError(rawMessage: string): string {
+export function mapAtomicUpdateError(
+  rawMessage: string,
+  context?: {
+    preorderCloseAt?: string | null;
+    pickupWindowStart?: string | null;
+    now?: number;
+    fallbackPrefix?: string;
+  }
+): string {
   const lower = rawMessage.toLowerCase();
+  if (lower.includes("payout_account_required")) {
+    return "Please set up your bank payout account in Bank Account before publishing a listing.";
+  }
+  if (lower.includes("food_order_cutoff_invalid")) {
+    const cutoff = Date.parse(context?.preorderCloseAt ?? "");
+    const start = Date.parse(context?.pickupWindowStart ?? "");
+    if (Number.isFinite(cutoff) && Number.isFinite(start) && !(cutoff < start)) {
+      return "The pre-order deadline must be before the collection start time.";
+    }
+    if (Number.isFinite(cutoff) && cutoff <= (context?.now ?? Date.now())) {
+      return "Please select a future pre-order deadline.";
+    }
+    return "Please select a future pre-order deadline before the collection start time.";
+  }
   if (lower.includes("food_event_schedule_locked")) {
     return "The cutoff, pickup area and pickup window are locked while there is an active reservation or paid order.";
   }
@@ -515,8 +537,11 @@ export function mapAtomicUpdateError(rawMessage: string): string {
   if (lower.includes("reserved")) {
     return "Stock cannot be reduced below currently reserved units.";
   }
+  if (lower.includes("at most 5 photos") || lower.includes("listings_image_paths_check")) {
+    return `A listing can have at most ${MAX_EDIT_PHOTOS} photos in total.`;
+  }
   if (lower.includes("permission") || lower.includes("not owner") || lower.includes("unauthorized")) {
     return "You do not have permission to edit this listing.";
   }
-  return `Unable to update listing: ${rawMessage}`;
+  return `${context?.fallbackPrefix ?? "Unable to update listing"}: ${rawMessage}`;
 }

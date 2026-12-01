@@ -137,7 +137,7 @@ test("buildCartSummary groups items by seller and computes exact integer-sen tot
   assert.equal(groupB?.subtotalSen, 4990);
 });
 
-test("evaluateCartLineState detects deleted, archived, out-of-stock, exceeds-stock, inactive variant, and self-purchase", () => {
+test("evaluateCartLineState distinguishes a hidden listing from known unavailability reasons", () => {
   const baseListing = {
     id: LISTING_1,
     sellerId: SELLER_A,
@@ -149,16 +149,17 @@ test("evaluateCartLineState detects deleted, archived, out-of-stock, exceeds-sto
     reservedQuantity: 2,
   };
 
-  // Deleted listing
-  const deleted = evaluateCartLineState({
+  // An archived listing may still be in the cart but hidden by RLS.
+  const hidden = evaluateCartLineState({
     buyerUserId: BUYER_ID,
     cartQuantity: 1,
     variantId: null,
     listing: null,
     variant: null,
   });
-  assert.equal(deleted.isValid, false);
-  assert.equal(deleted.issueCode, "deleted");
+  assert.equal(hidden.isValid, false);
+  assert.equal(hidden.issueCode, "listing_unavailable");
+  assert.equal(hidden.issueMessage, "This listing is currently unavailable.");
 
   // Archived listing
   const archived = evaluateCartLineState({
@@ -212,6 +213,29 @@ test("evaluateCartLineState detects deleted, archived, out-of-stock, exceeds-sto
   });
   assert.equal(inactiveVariant.isValid, false);
   assert.equal(inactiveVariant.issueCode, "variant_unavailable");
+});
+
+test("cart prices use the live listing or selected variation without changing the requested quantity", () => {
+  const listing = {
+    id: LISTING_1, sellerId: SELLER_A, kind: "business", status: "published",
+    hasVariants: false, priceSen: 500, quantity: 6, reservedQuantity: 1,
+  };
+  const line = { buyerUserId: BUYER_ID, cartQuantity: 2, listing, variantId: null, variant: null };
+  const plain = evaluateCartLineState({ ...line, listing: { ...listing, priceSen: 650 } });
+  assert.equal(plain.isValid, true);
+  assert.equal(plain.unitPriceSen, 650);
+  assert.equal(plain.lineSubtotalSen, 1300);
+
+  const selected = evaluateCartLineState({
+    ...line,
+    listing: { ...listing, hasVariants: true },
+    variantId: VARIANT_1,
+    variant: { id: VARIANT_1, listingId: LISTING_1, active: true, priceSen: 850, quantity: 4, reservedQuantity: 2 },
+  });
+  assert.equal(selected.isValid, true);
+  assert.equal(selected.unitPriceSen, 850);
+  assert.equal(selected.lineSubtotalSen, 1700);
+  assert.equal(selected.availableStock, 2);
 });
 
 test("validateCartQuantityUpdate blocks unauthorized users, bad quantities, and detects live price changes", () => {

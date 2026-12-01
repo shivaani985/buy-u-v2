@@ -20,6 +20,7 @@ export default async function RegisterPage() {
     <AuthLayout
       title="Create your"
       accentWord="Buy-U account"
+      showBrandLockup={false}
       subtitle="Register with your official Universiti Malaysia Sabah student or staff email to join the UMSKAL campus marketplace."
       footer={
         <p>

@@ -3,12 +3,21 @@
 import { revalidatePath } from "next/cache";
 import { evaluateBuyerEligibility } from "@/lib/buyer/validation";
 import { getBuyerOrdersData } from "@/lib/orders/data";
-import { isBlockingRefundStatus, isValidPickupPinFormat } from "@/lib/orders/lifecycle";
+import {
+  formatCollectionNotStartedMessage,
+  getPreorderCollectionStart,
+  isBeforePreorderCollectionStart,
+  isBlockingRefundStatus,
+  isUnpaidOrderCancellable,
+  isValidPickupPinFormat,
+} from "@/lib/orders/lifecycle";
+import { verifyAndReconcileBillPayment } from "@/lib/payments/toyyibpay-server";
 import { evaluateSellerEligibility } from "@/lib/seller/validation";
 import {
   createSupabaseServerClient,
   getSessionSummary,
 } from "@/lib/supabase/server";
+import { getServerServiceClient } from "@/lib/supabase/service";
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -27,6 +36,7 @@ export interface VerifyPickupPinResult {
     | "order_disputed"
     | "payment_unverified"
     | "pin_unavailable"
+    | "collection_not_started"
     | "error";
   message: string;
   handedOverAt?: string | null;
@@ -43,6 +53,7 @@ export interface ConfirmReceiptResult {
     | "invalid_status"
     | "order_disputed"
     | "payment_unverified"
+    | "collection_not_started"
     | "error";
   message: string;
   completedAt?: string | null;
@@ -57,6 +68,27 @@ function formatLockTimeMyt(iso: string | null | undefined): string {
     minute: "2-digit",
     timeZone: "Asia/Kuala_Lumpur",
   }).format(d);
+}
+
+async function readOrderPreorderCollectionStart(
+  supabase: NonNullable<Awaited<ReturnType<typeof createSupabaseServerClient>>>,
+  orderId: string
+): Promise<string | null> {
+  const { data } = await supabase
+    .from("order_items")
+    .select("is_food,availability_mode,pickup_window_start")
+    .eq("order_id", orderId);
+  return getPreorderCollectionStart(
+    ((data ?? []) as Array<{
+      is_food?: boolean | null;
+      availability_mode?: string | null;
+      pickup_window_start?: string | null;
+    }>).map((row) => ({
+      isFood: row.is_food,
+      availabilityMode: row.availability_mode,
+      pickupWindowStart: row.pickup_window_start,
+    }))
+  );
 }
 
 /**
@@ -96,6 +128,15 @@ export async function verifySellerPickupPinAction(
       ok: false,
       outcome: "error",
       message: "Database connection unavailable right now.",
+    };
+  }
+
+  const collectionStart = await readOrderPreorderCollectionStart(supabase, orderId);
+  if (isBeforePreorderCollectionStart(collectionStart)) {
+    return {
+      ok: false,
+      outcome: "collection_not_started",
+      message: formatCollectionNotStartedMessage(collectionStart),
     };
   }
 
@@ -214,6 +255,12 @@ export async function verifySellerPickupPinAction(
         outcome: "invalid_status",
         message: "This order is not eligible for completion.",
       };
+    case "collection_not_started":
+      return {
+        ok: false,
+        outcome: "collection_not_started",
+        message: formatCollectionNotStartedMessage(collectionStart),
+      };
     case "pin_unavailable":
       return {
         ok: false,
@@ -255,6 +302,15 @@ export async function confirmOrderReceiptAction(
       ok: false,
       outcome: "error",
       message: "Database connection unavailable right now.",
+    };
+  }
+
+  const collectionStart = await readOrderPreorderCollectionStart(supabase, orderId);
+  if (isBeforePreorderCollectionStart(collectionStart)) {
+    return {
+      ok: false,
+      outcome: "collection_not_started",
+      message: formatCollectionNotStartedMessage(collectionStart),
     };
   }
 
@@ -330,6 +386,12 @@ export async function confirmOrderReceiptAction(
         outcome: "payment_unverified",
         message: "Payment for this order could not be verified.",
       };
+    case "collection_not_started":
+      return {
+        ok: false,
+        outcome: "collection_not_started",
+        message: formatCollectionNotStartedMessage(collectionStart),
+      };
     case "invalid_status":
       return {
         ok: false,
@@ -363,10 +425,18 @@ export async function revealOrderCompletionPinAction(orderId: string, acknowledg
   const supabase = await createSupabaseServerClient();
   if (!supabase) return unavailable;
 
+  const collectionStart = await readOrderPreorderCollectionStart(supabase, orderId);
+  if (isBeforePreorderCollectionStart(collectionStart)) {
+    return { pin: null, error: formatCollectionNotStartedMessage(collectionStart) };
+  }
+
   const { data, error } = await supabase.rpc("reveal_order_completion_pin", {
     p_order_id: orderId, p_acknowledged: true,
   });
   if (!error) return typeof data === "string" && isValidPickupPinFormat(data) ? { pin: data } : unavailable;
+  if (error.message?.includes("COLLECTION_NOT_STARTED")) {
+    return { pin: null, error: formatCollectionNotStartedMessage(collectionStart) };
+  }
   if (error.code !== "PGRST202" && error.code !== "42883") return unavailable;
 
   // The legacy RPC still checks buyer ownership and the paid status. This
@@ -381,4 +451,432 @@ export async function revealOrderCompletionPinAction(orderId: string, acknowledg
   const legacy = await supabase.rpc("get_buyer_order_pickup_pins", { p_order_ids: [orderId] });
   const pin = legacy.data?.find((row: { order_id: string }) => row.order_id === orderId)?.pickup_pin;
   return typeof pin === "string" && isValidPickupPinFormat(pin) ? { pin } : unavailable;
+}
+
+export interface CancelUnpaidOrderResult {
+  ok: boolean;
+  outcome:
+    | "cancelled"
+    | "already_cancelled"
+    | "already_expired"
+    | "already_paid"
+    | "late_payment_review"
+    | "not_cancellable"
+    | "migration_required"
+    | "error";
+  message: string;
+  checkoutSessionId?: string | null;
+  cancelledOrderIds?: string[];
+}
+
+/**
+ * Buyer-only unpaid order/checkout cancellation:
+ *  1. Verifies buyer ownership & To Pay eligibility.
+ *  2. Checks ToyyibPay Sandbox payment status server-side first when a bill exists
+ *     (fail-closed if unavailable; stops cancellation & confirms paid/review).
+ *  3. Executes `cancel_unpaid_order_or_checkout_atomic` to cancel the entire
+ *     shared checkout (or single legacy order) and release reserved inventory once.
+ */
+export async function cancelUnpaidOrderAction(input: {
+  checkoutSessionId?: string;
+  orderId?: string;
+}): Promise<CancelUnpaidOrderResult> {
+  const checkoutSessionId = (input.checkoutSessionId ?? "").trim() || null;
+  const orderId = (input.orderId ?? "").trim() || null;
+
+  if (
+    (!checkoutSessionId && !orderId) ||
+    (checkoutSessionId && !UUID_RE.test(checkoutSessionId)) ||
+    (orderId && !UUID_RE.test(orderId))
+  ) {
+    return {
+      ok: false,
+      outcome: "error",
+      message: "Invalid order or checkout reference.",
+    };
+  }
+
+  const session = await getSessionSummary();
+  const eligibility = evaluateBuyerEligibility(session);
+  if (!eligibility.eligible || !eligibility.userId) {
+    return {
+      ok: false,
+      outcome: "error",
+      message: eligibility.reason || "Sign in with your verified UMS account to cancel orders.",
+    };
+  }
+
+  const service = getServerServiceClient();
+  if (!service) {
+    return {
+      ok: false,
+      outcome: "error",
+      message: "Cancellation service unavailable right now.",
+    };
+  }
+
+  const buyerId = eligibility.userId;
+  let targetSessionId = checkoutSessionId;
+  let targetOrderIds: string[] = [];
+  let expectedCode: string | null = null;
+  let billCode: string | null = null;
+  let billState: string | null = null;
+  let status = "";
+  let paymentStatus: string | null = null;
+  let paymentDeadline: string | null = null;
+  let paidAt: string | null = null;
+
+  if (!targetSessionId && orderId) {
+    const { data: ord } = await service
+      .from("orders")
+      .select("id,buyer_id,checkout_session_id,order_code,status,payment_deadline,paid_at")
+      .eq("id", orderId)
+      .maybeSingle();
+
+    if (!ord || ord.buyer_id !== buyerId) {
+      return { ok: false, outcome: "error", message: "Order not found." };
+    }
+
+    if (ord.checkout_session_id) {
+      targetSessionId = ord.checkout_session_id;
+    } else {
+      targetOrderIds = [ord.id];
+      expectedCode = ord.order_code;
+      status = ord.status;
+      paymentDeadline = ord.payment_deadline;
+      paidAt = ord.paid_at;
+
+      const { data: pays } = await service
+        .from("payments")
+        .select("bill_code,status,verified_at,bill_creation_state")
+        .eq("order_id", ord.id)
+        .order("created_at", { ascending: false })
+        .limit(5);
+
+      const paidPay = (pays ?? []).find((p) => p.status === "paid" || p.verified_at);
+      const reviewPay = (pays ?? []).find((p) => p.status === "late_payment_review");
+      const creatingPay = (pays ?? []).find((p) => p.bill_creation_state === "creating");
+      const ambiguousPay = (pays ?? []).find(
+        (p) =>
+          p.bill_creation_state === "ambiguous" ||
+          (Boolean(p.bill_creation_state) &&
+            !["not_started", "failed", "ready", "creating"].includes(p.bill_creation_state!))
+      );
+      const readyPay = (pays ?? []).find(
+        (p) =>
+          (!p.bill_creation_state || p.bill_creation_state === "ready") &&
+          p.bill_code &&
+          !p.bill_code.startsWith("creating:")
+      );
+      const latestPay = (pays ?? [])[0];
+      billCode = readyPay?.bill_code ?? null;
+      billState = creatingPay
+        ? "creating"
+        : ambiguousPay
+          ? "ambiguous"
+          : (readyPay?.bill_creation_state ?? latestPay?.bill_creation_state ?? null);
+      paymentStatus = reviewPay
+        ? "late_payment_review"
+        : paidPay
+          ? "paid"
+          : (readyPay?.status ?? latestPay?.status ?? null);
+    }
+  }
+
+  if (targetSessionId) {
+    const [{ data: cs }, { data: children }] = await Promise.all([
+      service
+        .from("checkout_sessions")
+        .select(
+          "id,buyer_id,checkout_code,status,payment_status,payment_deadline,paid_at,bill_code,bill_creation_state"
+        )
+        .eq("id", targetSessionId)
+        .maybeSingle(),
+      service
+        .from("orders")
+        .select("id,status,paid_at")
+        .eq("checkout_session_id", targetSessionId),
+    ]);
+
+    if (!cs || cs.buyer_id !== buyerId) {
+      return { ok: false, outcome: "error", message: "Checkout session not found." };
+    }
+
+    targetOrderIds = (children ?? []).map((c) => c.id);
+    expectedCode = cs.checkout_code;
+    billCode =
+      cs.bill_creation_state === "ready" &&
+      cs.bill_code &&
+      !cs.bill_code.startsWith("creating:")
+        ? cs.bill_code
+        : null;
+    billState = cs.bill_creation_state;
+    status = cs.status;
+    paymentStatus = cs.payment_status;
+    paymentDeadline = cs.payment_deadline;
+    paidAt = cs.paid_at ?? (children ?? []).find((c) => c.paid_at)?.paid_at ?? null;
+  }
+
+  // Check active disputes or blocking refunds on target orders
+  let hasFinancialIssue = false;
+  let refundStatus: string | null = null;
+  if (targetOrderIds.length > 0) {
+    const [{ data: disputes }, { data: refunds }] = await Promise.all([
+      service.from("order_disputes").select("id").in("order_id", targetOrderIds).limit(1),
+      service.from("order_refunds").select("status").in("order_id", targetOrderIds).limit(5),
+    ]);
+    hasFinancialIssue = (disputes?.length ?? 0) > 0;
+    refundStatus = (refunds ?? []).find((r) => isBlockingRefundStatus(r.status))?.status ?? null;
+  }
+
+  const nowMs = Date.now();
+  if (["cancelled", "canceled"].includes(status.toLowerCase())) {
+    revalidatePath("/orders");
+    return {
+      ok: true,
+      outcome: "already_cancelled",
+      checkoutSessionId: targetSessionId,
+      cancelledOrderIds: targetOrderIds,
+      message: "This order has already been cancelled.",
+    };
+  }
+
+  if (paymentStatus === "late_payment_review") {
+    return {
+      ok: false,
+      outcome: "late_payment_review",
+      message: "Payment is under verification review and cannot be cancelled.",
+    };
+  }
+
+  if (
+    paidAt ||
+    paymentStatus === "paid" ||
+    ["paid", "ready_for_pickup", "handed_over", "completed"].includes(status.toLowerCase())
+  ) {
+    return {
+      ok: false,
+      outcome: "already_paid",
+      message: "Payment has already been confirmed for this order.",
+    };
+  }
+
+  if (
+    status.toLowerCase() === "expired" ||
+    (status.toLowerCase() === "pending_payment" &&
+      paymentDeadline &&
+      Date.parse(paymentDeadline) <= nowMs)
+  ) {
+    return {
+      ok: false,
+      outcome: "already_expired",
+      message: "This payment window has already expired.",
+    };
+  }
+
+  if (
+    !isUnpaidOrderCancellable(
+      { status, paymentStatus, paymentDeadline, paidAt, hasFinancialIssue, refundStatus },
+      nowMs
+    )
+  ) {
+    return {
+      ok: false,
+      outcome: "not_cancellable",
+      message: "Only eligible unpaid orders under To Pay can be cancelled.",
+    };
+  }
+
+  if (billState === "creating") {
+    return {
+      ok: false,
+      outcome: "error",
+      message: "Payment initialisation is in progress or awaiting verification. Please refresh My Orders before cancelling.",
+    };
+  }
+
+  if (
+    billState === "ambiguous" ||
+    (billState && !["not_started", "failed", "ready"].includes(billState))
+  ) {
+    return {
+      ok: false,
+      outcome: "error",
+      message: "A previous payment bill request has an uncertain status. Please refresh My Orders before cancelling.",
+    };
+  }
+
+  // Verify ToyyibPay bill server-side BEFORE cancelling if a ready bill exists
+  if (billCode && !billCode.startsWith("creating:")) {
+    const verifyRes = await verifyAndReconcileBillPayment({
+      billCode,
+      expectedOrderCode: expectedCode,
+    });
+
+    if (
+      verifyRes.outcome === "confirmed_paid" ||
+      verifyRes.outcome === "already_paid"
+    ) {
+      revalidatePath("/orders");
+      revalidatePath("/seller/orders");
+      return {
+        ok: false,
+        outcome: "already_paid",
+        message: "Payment was already received for this order — cancellation stopped.",
+      };
+    }
+
+    if (verifyRes.outcome === "late_payment_reconciliation") {
+      revalidatePath("/orders");
+      revalidatePath("/seller/orders");
+      return {
+        ok: false,
+        outcome: "late_payment_review",
+        message: "Payment is under verification review and cannot be cancelled.",
+      };
+    }
+
+    if (!verifyRes.ok) {
+      return {
+        ok: false,
+        outcome: "error",
+        message:
+          verifyRes.message ||
+          "Could not verify payment status before cancellation. Please try again.",
+      };
+    }
+  }
+
+  const { data: rpcRow, error: rpcErr } = await service.rpc(
+    "cancel_unpaid_order_or_checkout_atomic",
+    {
+      p_buyer_id: buyerId,
+      p_checkout_session_id: targetSessionId,
+      p_order_id: targetSessionId ? null : orderId,
+      p_expected_bill_code: billCode,
+    }
+  );
+
+  if (rpcErr) {
+    const msg = rpcErr.message ?? "";
+    const code = rpcErr.code ?? "";
+    if (
+      code === "PGRST202" ||
+      code === "42883" ||
+      /cancel_unpaid_order_or_checkout_atomic/i.test(msg)
+    ) {
+      return {
+        ok: false,
+        outcome: "migration_required",
+        message:
+          "Order cancellation requires applying docs/sql/phase-10-unpaid-order-cancellation.sql on Supabase first.",
+      };
+    }
+    if (msg.includes("ORDER_ALREADY_PAID")) {
+      return {
+        ok: false,
+        outcome: "already_paid",
+        message: "Payment was confirmed for this order — cancellation stopped.",
+      };
+    }
+    if (msg.includes("PAYMENT_UNDER_REVIEW")) {
+      return {
+        ok: false,
+        outcome: "late_payment_review",
+        message: "Payment is under verification review and cannot be cancelled.",
+      };
+    }
+    if (msg.includes("BILL_CREATION_IN_PROGRESS")) {
+      return {
+        ok: false,
+        outcome: "error",
+        message: "Payment initialisation is in progress or awaiting verification. Please refresh My Orders and try again.",
+      };
+    }
+    if (msg.includes("BILL_STATE_AMBIGUOUS")) {
+      return {
+        ok: false,
+        outcome: "error",
+        message: "A previous payment bill request has an uncertain status. Please refresh My Orders before cancelling.",
+      };
+    }
+    if (msg.includes("BILL_STATE_CHANGED")) {
+      revalidatePath("/orders");
+      return {
+        ok: false,
+        outcome: "error",
+        message: "Payment bill status changed while verifying. Please refresh My Orders and try again.",
+      };
+    }
+    if (
+      code === "42501" ||
+      msg.includes("FORBIDDEN") ||
+      msg.includes("UNAUTHORIZED")
+    ) {
+      return {
+        ok: false,
+        outcome: "error",
+        message: "Only the verified buyer can cancel this order.",
+      };
+    }
+    if (msg.includes("ORDER_NOT_CANCELLABLE")) {
+      return {
+        ok: false,
+        outcome: "not_cancellable",
+        message: "This order can no longer be cancelled.",
+      };
+    }
+    return {
+      ok: false,
+      outcome: "error",
+      message: "Could not cancel this order right now. Please try again.",
+    };
+  }
+
+  const row = (Array.isArray(rpcRow) ? rpcRow[0] : rpcRow) as
+    | {
+        outcome: "cancelled" | "already_cancelled" | "already_expired";
+        checkout_session_id: string | null;
+        order_ids: string[] | null;
+      }
+    | undefined;
+
+  revalidatePath("/orders");
+  revalidatePath("/seller/orders");
+  revalidatePath("/seller");
+  revalidatePath("/marketplace");
+  revalidatePath("/cart");
+  revalidatePath("/messages");
+  if (targetSessionId) revalidatePath(`/orders/checkout/${targetSessionId}`);
+  for (const id of row?.order_ids ?? targetOrderIds) {
+    revalidatePath(`/orders/${id}`);
+  }
+
+  if (row?.outcome === "already_expired") {
+    return {
+      ok: false,
+      outcome: "already_expired",
+      message: "This payment window has already expired.",
+    };
+  }
+
+  if (row?.outcome === "already_cancelled") {
+    return {
+      ok: true,
+      outcome: "already_cancelled",
+      checkoutSessionId: row.checkout_session_id,
+      cancelledOrderIds: row.order_ids ?? targetOrderIds,
+      message: "This order was already cancelled.",
+    };
+  }
+
+  return {
+    ok: true,
+    outcome: "cancelled",
+    checkoutSessionId: row?.checkout_session_id ?? targetSessionId,
+    cancelledOrderIds: row?.order_ids ?? targetOrderIds,
+    message: targetSessionId && (row?.order_ids?.length ?? 0) > 1
+      ? "Shared checkout cancelled and reserved items released."
+      : "Order cancelled and reserved items released.",
+  };
 }

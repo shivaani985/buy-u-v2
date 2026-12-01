@@ -8,14 +8,21 @@ import {
   DISPUTE_REASONS,
   evaluateBuyerDisputeEligibility,
   getDisputeResolutionSummary,
+  getReportReasons,
+  getDisputeReasonLabel,
+  getDisputeRefundStatus,
+  getResolutionExplanationLength,
   getDisputeStatusBadge,
+  getSellerDisputeEarningsDisplay,
   isDisputeEvidencePathAuthorized,
   isDisputeEvidencePathOwned,
   isValidDisputeReasonCode,
+  isValidResolutionExplanation,
   MAX_DISPUTE_EVIDENCE_BYTES,
   validateDisputeEvidenceFileMeta,
 } from "../src/lib/disputes/validation.ts";
 import { computeSellerFinancials } from "../src/lib/seller/financials.ts";
+import { getProtectionExpiresAt, isEligibleForWithdrawalRelease } from "../src/lib/financials/policy.ts";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..");
 const BUYER_ID = "1082a03e-c04c-4ae2-a162-c68d3a09b89c";
@@ -23,8 +30,48 @@ const SELLER_ID = "d3b398d8-9103-4bc2-84d3-6e0101b7659a";
 const OTHER_ID = "17d414ce-8349-4dc2-bccd-94d9bd0ebc52";
 const ORDER_ID = "3faaeecf-cd0d-45ef-b4b5-ea0910203103";
 
-test("1. Dispute reasons (all 6 >= 10 chars), eligibility (paid/handed_over/7d completed window), and invalid status rejection", () => {
-  assert.equal(DISPUTE_REASONS.length, 6);
+test("F08E: explanation limits use trimmed characters and service labels keep existing reason codes", () => {
+  for (const value of ["", "\t\n ", "\u00a0".repeat(20), "x".repeat(19), "x".repeat(2001)]) {
+    assert.equal(isValidResolutionExplanation(value), false);
+  }
+  assert.equal(isValidResolutionExplanation(` \t${"文字".repeat(10)}\n`), true);
+  assert.equal(isValidResolutionExplanation("x".repeat(2000)), true);
+  assert.equal(getResolutionExplanationLength(` ${"🙂".repeat(20)} `), 20);
+  assert.equal(getDisputeReasonLabel("not_as_described", true), "Service not as agreed");
+  assert.equal(getDisputeReasonLabel("not_as_described", false), "Item not as described");
+});
+
+test("Refund approval, failure, reconciliation and completion remain distinct", () => {
+  const refund = { status: "pending_execution" };
+  assert.equal(getDisputeRefundStatus("pending_execution", refund), "Refund Approved — Pending Execution");
+  assert.equal(getDisputeRefundStatus("pending_execution", { ...refund, status: "reconciliation_required" }), "Refund Under Reconciliation");
+  assert.equal(getDisputeRefundStatus("failed", { status: "failed" }), "Refund Execution Failed");
+  assert.equal(getDisputeRefundStatus("pending_execution", null), "Refund Status Unavailable");
+  assert.equal(getDisputeRefundStatus("executed", { ...refund, status: "succeeded" }), "completed");
+});
+
+test("FOD07-H verifier embeds the migration and confirms old return RPCs are removed", () => {
+  const read = (suffix) => fs.readFileSync(path.join(REPO_ROOT, `docs/sql/phase-fod07h-remove-physical-returns${suffix}.sql`), "utf8").replaceAll("\r\n", "\n");
+  assert.equal(read("").match(/^BEGIN;\n([\s\S]*?)^COMMIT;$/m)[1],
+    read(".verify").match(/^-- BEGIN EMBEDDED MIGRATION BODY\n([\s\S]*?)^-- END EMBEDDED MIGRATION BODY$/m)[1]);
+  assert.match(read(".verify"), /SET CONSTRAINTS ALL IMMEDIATE;\s+ROLLBACK;\s*$/);
+  assert.match(read(""), /DROP FUNCTION public\.buyer_report_return_atomic\(uuid\)/);
+});
+
+test("F08E: verifier embeds the migration and only the admin projection includes internal notes", () => {
+  const read = (name) => fs.readFileSync(path.join(REPO_ROOT, name), "utf8").replaceAll("\r\n", "\n");
+  const sql = read("docs/sql/phase-f08e-resolution-explanation.sql");
+  const verifier = read("docs/sql/phase-f08e-resolution-explanation.verify.sql");
+  assert.equal(sql.match(/^BEGIN;\n([\s\S]*?)^COMMIT;$/m)[1],
+    verifier.match(/^-- BEGIN EMBEDDED MIGRATION BODY\n([\s\S]*?)^-- END EMBEDDED MIGRATION BODY$/m)[1]);
+  const loader = read("src/lib/disputes/data.ts");
+  const projection = loader.match(/const SAFE_DISPUTE_SELECT =\s*"([^"\n]+)"/)[1];
+  assert.match(projection, /resolution_explanation/);
+  assert.doesNotMatch(projection, /admin_notes/);
+  assert.match(read("src/components/admin/AdminDisputesClient.tsx"), /disabled=\{busyId !== null \|\| !canResolve\}/);
+});
+
+test("1. Dispute reasons, protection eligibility, and invalid status rejection", () => {
   for (const r of DISPUTE_REASONS) {
     assert.equal(isValidDisputeReasonCode(r.code), true);
     assert.ok(
@@ -32,7 +79,7 @@ test("1. Dispute reasons (all 6 >= 10 chars), eligibility (paid/handed_over/7d c
       `Reason "${r.code}" label "${r.label}" must be >= 10 chars for order_disputes_reason_check`
     );
   }
-  assert.equal(DISPUTE_REASONS.find((r) => r.code === "other")?.label, "Other order issue");
+  assert.equal(DISPUTE_REASONS.find((r) => r.code === "other")?.label, "Other (please specify)");
   assert.equal(isValidDisputeReasonCode("invalid_reason"), false);
 
   const nowMs = Date.parse("2026-11-24T12:00:00Z");
@@ -116,6 +163,57 @@ test("1. Dispute reasons (all 6 >= 10 chars), eligibility (paid/handed_over/7d c
     }).eligible,
     false
   );
+});
+
+test("FOD07 filters dispute reasons by role, service and purchased collection window", () => {
+  const start = Date.parse("2026-11-27T03:00:00Z");
+  const end = Date.parse("2026-11-27T04:00:00Z");
+  const order = { status: "paid", isServiceOrder: false, items: [{
+    isFood: true, availabilityMode: "pre_order",
+    pickupWindowStart: new Date(start).toISOString(), pickupWindowEnd: new Date(end).toISOString(),
+  }] };
+  const codes = (role, order, time) => getReportReasons(role, order, time).map(({ code }) => code);
+  assert.ok(codes("buyer", order, end).includes("food_quality"));
+  assert.ok(!codes("buyer", order, end).includes("buyer_no_show"));
+  assert.ok(!codes("seller", order, start - 1).includes("buyer_pin_refusal"));
+  assert.ok(codes("seller", order, start).includes("buyer_pin_refusal"));
+  assert.ok(!codes("seller", order, end - 1).includes("buyer_no_show"));
+  assert.ok(codes("seller", order, end).includes("buyer_no_show"));
+  assert.ok(!codes("seller", { ...order, status: "completed" }, end).includes("buyer_no_show"));
+  const service = { ...order, isServiceOrder: true, items: [] };
+  assert.ok(codes("seller", service, start).includes("buyer_service_refusal"));
+  assert.ok(!codes("seller", service, start).includes("buyer_no_show"));
+  assert.equal(getReportReasons("buyer", service, start).find(({ code }) => code === "not_received")?.label,
+    "Service not delivered or incomplete");
+});
+
+test("FOD07 final settlement ends the hold and blocks another financial dispute", () => {
+  const completedAt = "2026-11-27T00:00:00.000Z";
+  const deadline = "2026-12-04T00:00:00.000Z";
+  const settledAt = "2026-11-28T00:00:00.000Z";
+  const now = Date.parse(settledAt);
+  assert.equal(getProtectionExpiresAt(completedAt, deadline), deadline);
+  assert.equal(getProtectionExpiresAt(completedAt, deadline, settledAt), settledAt);
+  assert.equal(isEligibleForWithdrawalRelease(completedAt, now, deadline), false);
+  assert.equal(isEligibleForWithdrawalRelease(completedAt, now, deadline, settledAt), true);
+  const order = { status: "completed", paidAt: completedAt, completedAt, protectionExpiresAt: deadline,
+    hasActiveDispute: false, nowMs: now };
+  assert.equal(evaluateBuyerDisputeEligibility(order).eligible, true);
+  assert.equal(evaluateBuyerDisputeEligibility({ ...order, disputeSettledAt: settledAt }).eligible, false);
+});
+
+test("FOD07 verifier embeds the migration exactly and rolls back under LF and CRLF", () => {
+  const read = (suffix) => fs.readFileSync(path.join(REPO_ROOT, `docs/sql/phase-fod07-seller-disputes${suffix}.sql`), "utf8");
+  for (const ending of ["\n", "\r\n"]) {
+    const normalize = (sql) => sql.replace(/\r?\n/g, ending);
+    const migration = normalize(read(""));
+    const verifier = normalize(read(".verify"));
+    assert.equal(
+      migration.split(`BEGIN;${ending}`)[1].split("COMMIT;")[0],
+      verifier.split(`-- BEGIN EMBEDDED MIGRATION BODY${ending}`)[1].split("-- END EMBEDDED MIGRATION BODY")[0],
+    );
+    assert.ok(verifier.trimEnd().endsWith("ROLLBACK;"));
+  }
 });
 
 test("2. Private evidence file validation, path ownership & non-public URL contract", () => {
@@ -204,8 +302,23 @@ test("3. Financial integrity: frozen dispute balance isolated, pending_execution
     refundAmountSen: 1500,
     refundExecutionStatus: "pending_execution",
   });
-  assert.match(sum || "", /Pending Refund Execution \(Phase 6D\.2\)/);
+  assert.equal(sum, "Full refund pending execution (RM 15.00)");
+  assert.equal(getDisputeResolutionSummary({
+    resolutionType: "partial_refund", refundAmountSen: 500, refundExecutionStatus: "executed",
+  }), "Partial refund completed (RM 5.00)");
   assert.equal(getDisputeStatusBadge("under_review").label, "Under Review");
+});
+
+test("F08D: admin applies the returned resolution before refreshing and gates the form on resolved status", () => {
+  const action = fs.readFileSync(path.join(REPO_ROOT, "src/app/disputes/actions.ts"), "utf8");
+  const panel = fs.readFileSync(path.join(REPO_ROOT, "src/components/admin/AdminDisputesClient.tsx"), "utf8");
+  assert.match(action, /const \{ data, error \} = await supabase\.rpc\("admin_resolve_order_dispute_atomic"/);
+  assert.match(action, /row\.status !== "resolved"[\s\S]*?resolution: \{\s*status: "resolved"/);
+  assert.match(panel, /d\.status === "resolved" \? d : \{ \.\.\.d,[^\n]*\.\.\.savedResolutions\[d\.id\]/);
+  assert.match(panel, /if \(resolution\) setSavedResolutions[\s\S]*?router\.refresh\(\)/);
+  assert.match(panel, /const isResolved = d\.status === "resolved"/);
+  assert.match(panel, /const isUnderReview = d\.status === "under_review"/);
+  assert.match(panel, /\{isUnderReview \? \([\s\S]*?Record Resolution/);
 });
 
 test("4. Phase 6D.1 SQL migration security, atomicity, lock order, and privacy invariants", () => {
@@ -263,4 +376,149 @@ test("5. Zero admin_notes exposure in buyer/seller dispute queries & zero public
   const safeSelectMatch = disputesData.match(/const SAFE_DISPUTE_SELECT =\s*"([^"]+)"/);
   assert.ok(safeSelectMatch, "SAFE_DISPUTE_SELECT constant must exist");
   assert.doesNotMatch(safeSelectMatch[1], /admin_notes|resolved_by|under_review_by/);
+});
+
+test("6. F08E-R: Admin dispute-opened notification trigger parity, filtering, dedupe, and /admin deep-link", () => {
+  const read = (name) => fs.readFileSync(path.join(REPO_ROOT, name), "utf8").replaceAll("\r\n", "\n");
+  const sql = read("docs/sql/phase-f08e-r-dispute-notifications.sql");
+  const verifier = read("docs/sql/phase-f08e-r-dispute-notifications.verify.sql");
+
+  assert.equal(
+    sql.match(/^BEGIN;\n([\s\S]*?)^COMMIT;$/m)[1],
+    verifier.match(/^-- BEGIN EMBEDDED MIGRATION BODY\n([\s\S]*?)^-- END EMBEDDED MIGRATION BODY$/m)[1]
+  );
+  assert.match(sql, /AFTER INSERT ON public\.order_disputes/);
+  assert.match(sql, /'New Dispute Requires Review'/);
+  assert.match(sql, /'Dispute ' \|\| NEW\.dispute_code \|\| ' opened for order #' \|\| v_order_code \|\| '\.'/);
+  assert.match(sql, /'\/admin\?dispute=' \|\| NEW\.dispute_code \|\| '#dispute-' \|\| NEW\.id::text/);
+  assert.match(sql, /'admin-dispute-opened-' \|\| NEW\.id::text/);
+  assert.match(sql, /WHERE au\.active = true/);
+  assert.match(sql, /lower\(COALESCE\(p\.status, ''\)\) = 'active'/);
+  assert.match(sql, /u\.email_confirmed_at IS NOT NULL/);
+  assert.match(sql, /ON CONFLICT \(user_id, dedupe_key\) WHERE dedupe_key IS NOT NULL DO NOTHING/);
+  assert.match(verifier, /EXCEPTION WHEN insufficient_privilege THEN\s+IF SQLERRM <> 'FORBIDDEN_BUYER_ONLY' THEN RAISE; END IF;/);
+  assert.doesNotMatch(verifier, /EXCEPTION WHEN OTHERS/);
+  assert.match(verifier, /SET CONSTRAINTS ALL IMMEDIATE;[\s\S]*ROLLBACK;\s*$/);
+
+  const adminPage = read("src/app/admin/page.tsx");
+  const adminClient = read("src/components/admin/AdminDisputesClient.tsx");
+  const disputeActions = read("src/app/disputes/actions.ts");
+  const siteHeader = read("src/components/layout/SiteHeader.tsx");
+  assert.match(adminPage, /initialDispute=\{sp\.dispute\?\.trim\(\) \|\| undefined\}/);
+  assert.match(adminClient, /id=\{`dispute-\$\{d\.id\}`\}/);
+  assert.match(adminClient, /d\.id\.toLowerCase\(\) === q \|\|/);
+  assert.match(disputeActions, /revalidatePath\("\/admin"\)/);
+  assert.match(disputeActions, /revalidatePath\("\/notifications"\)/);
+  assert.match(siteHeader, /table: "notifications"/);
+  assert.match(siteHeader, /window\.location\.pathname === "\/notifications"/);
+  assert.match(siteHeader, /href="\/notifications"[\s\S]*effectiveNotifCount/);
+});
+
+test("7. F08E: Seller dispute earnings label reflects frozen, full refund, partial refund, and release states", () => {
+  const nowMs = Date.parse("2026-11-27T04:00:00Z");
+  const completedAt = "2026-11-25T04:00:00Z";
+  const futureProtection = "2026-11-28T04:00:00Z";
+  const pastProtection = "2026-11-27T04:00:00Z";
+
+  // Active dispute & pending/blocking refund stay frozen
+  assert.equal(
+    getSellerDisputeEarningsDisplay({
+      status: "open",
+      orderStatus: "disputed",
+      sellerNetSen: 1960,
+      resolutionType: null,
+      refundAmountSen: null,
+      refundExecutionStatus: "not_applicable",
+      refund: null,
+    }, nowMs).label,
+    "Earnings Frozen"
+  );
+  assert.equal(
+    getSellerDisputeEarningsDisplay({
+      status: "resolved",
+      orderStatus: "disputed",
+      sellerNetSen: 1960,
+      resolutionType: "full_refund",
+      refundAmountSen: 2000,
+      refundExecutionStatus: "pending_execution",
+      refund: { status: "awaiting_return", sellerDeductionSen: 1960 },
+    }, nowMs).label,
+    "Earnings Frozen"
+  );
+
+  // Successful full refund -> RM0.00 — Fully refunded
+  const full = getSellerDisputeEarningsDisplay({
+    status: "resolved",
+    orderStatus: "refunded",
+    sellerNetSen: 1960,
+    resolutionType: "full_refund",
+    refundAmountSen: 2000,
+    refundExecutionStatus: "executed",
+    refund: { status: "succeeded", sellerDeductionSen: 1960 },
+  }, nowMs);
+  assert.equal(full.amountSen, 0);
+  assert.equal(full.label, "Fully Refunded");
+
+  // Successful partial refund -> adjusted net + persisted protection deadline
+  const partialProtected = getSellerDisputeEarningsDisplay({
+    status: "resolved",
+    orderStatus: "completed",
+    sellerNetSen: 1960,
+    resolutionType: "partial_refund",
+    refundAmountSen: 500,
+    refundExecutionStatus: "executed",
+    refund: { status: "succeeded", sellerDeductionSen: 490 },
+    completedAt,
+    protectionExpiresAt: futureProtection,
+  }, nowMs);
+  assert.equal(partialProtected.amountSen, 1470);
+  assert.equal(partialProtected.label, "In Buyer Protection");
+
+  const partialAvailable = getSellerDisputeEarningsDisplay({
+    status: "resolved",
+    orderStatus: "completed",
+    sellerNetSen: 1960,
+    resolutionType: "partial_refund",
+    refundAmountSen: 500,
+    refundExecutionStatus: "executed",
+    refund: { status: "succeeded", sellerDeductionSen: 490 },
+    completedAt,
+    protectionExpiresAt: pastProtection,
+  }, nowMs);
+  assert.equal(partialAvailable.label, "Earnings Hold Ended");
+
+  // Release to seller -> restored full net + settlement status
+  assert.equal(
+    getSellerDisputeEarningsDisplay({
+      status: "resolved",
+      orderStatus: "paid",
+      sellerNetSen: 1960,
+      resolutionType: "release_to_seller",
+      refundAmountSen: null,
+      refundExecutionStatus: "not_applicable",
+      refund: null,
+    }, nowMs).label,
+    "Pending Settlement"
+  );
+  assert.equal(
+    getSellerDisputeEarningsDisplay({
+      status: "resolved",
+      orderStatus: "completed",
+      sellerNetSen: 1960,
+      resolutionType: "release_to_seller",
+      refundAmountSen: null,
+      refundExecutionStatus: "not_applicable",
+      refund: null,
+      completedAt,
+      protectionExpiresAt: pastProtection,
+    }, nowMs).label,
+    "Earnings Hold Ended"
+  );
+
+  const client = fs.readFileSync(
+    path.join(REPO_ROOT, "src/components/seller/SellerDisputesClient.tsx"),
+    "utf8"
+  );
+  assert.match(client, /getSellerDisputeEarningsDisplay\(dispute, serverNow\)/);
+  assert.doesNotMatch(client, /\(Frozen\)/);
 });

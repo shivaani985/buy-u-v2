@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { resolvePublicStorageUrl } from "../format.ts";
 import { computeRatingSummary, type RatingSummary } from "../marketplace/phase8.ts";
 import { ANONYMOUS_REVIEWER_NAME } from "./validation.ts";
+import { memberAvatarSrc } from "../member-avatar.ts";
 
 export type ListingRatingSource = "listing" | "shop" | "none";
 
@@ -67,10 +68,13 @@ export function buildReviewMediaPreviewUrl(path: string): string {
 
 export function resolveMemberAvatarUrl(
   rawAvatar: string | null | undefined,
-  storageBaseUrl: string | null | undefined
+  storageBaseUrl: string | null | undefined,
+  memberId: string,
 ): string | null {
   const clean = typeof rawAvatar === "string" ? rawAvatar.trim() : "";
   if (!clean || clean.includes("..")) return null;
+  const privateSrc = memberAvatarSrc(memberId, clean);
+  if (privateSrc) return privateSrc;
   if (/^https?:\/\//i.test(clean)) return clean;
   return resolvePublicStorageUrl("listings", clean, storageBaseUrl);
 }
@@ -99,7 +103,6 @@ export function sanitizePublicReviewRow(input: {
   };
   profile?: {
     display_name: string | null;
-    full_name?: string | null;
     avatar_url?: string | null;
   } | null;
   purchasedVariantLabel?: string | null;
@@ -114,16 +117,15 @@ export function sanitizePublicReviewRow(input: {
 
   const realDisplayName =
     input.profile?.display_name?.trim() ||
-    input.profile?.full_name?.trim() ||
     "UMS Buyer";
 
   const reviewerDisplayName = isAnonymous
     ? ANONYMOUS_REVIEWER_NAME
     : realDisplayName;
 
-  const reviewerAvatarUrl = isAnonymous
+  const reviewerAvatarUrl = isAnonymous || !input.viewerUserId
     ? null
-    : resolveMemberAvatarUrl(input.profile?.avatar_url, input.storageBaseUrl);
+    : resolveMemberAvatarUrl(input.profile?.avatar_url, input.storageBaseUrl, review.buyer_id);
 
   const rawImages = Array.isArray(review.image_paths)
     ? review.image_paths.filter((p) => typeof p === "string" && p.trim().length > 0)

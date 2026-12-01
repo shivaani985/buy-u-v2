@@ -3,6 +3,12 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { evaluateBuyerDisputeEligibility } from "../src/lib/disputes/validation.ts";
 import { isEligibleForWithdrawalRelease } from "../src/lib/financials/policy.ts";
+import {
+  formatCollectionNotStartedMessage,
+  getPreorderCollectionStart,
+  isBeforePreorderCollectionStart,
+  isUnpaidOrderCancellable,
+} from "../src/lib/orders/lifecycle.ts";
 import { readOrderPages, readOrderRelations } from "../src/lib/orders/read.ts";
 import { withOrderListQuery } from "../src/lib/orders/navigation.ts";
 
@@ -72,4 +78,99 @@ test("order data reads preserve every page and bound relation filter size", asyn
   });
   assert.deepEqual(batchSizes, [60, 60, 1]);
   assert.deepEqual(related.data, ids);
+});
+
+test("unpaid order cancellation eligibility covers To Pay only and SQL verifier preserves parity", () => {
+  const now = Date.parse("2026-11-27T02:00:00Z");
+  const activeDeadline = "2026-11-27T02:15:00Z";
+  assert.equal(
+    isUnpaidOrderCancellable({ status: "pending_payment", paymentDeadline: activeDeadline }, now),
+    true
+  );
+  for (const blockedCase of [
+    { status: "pending_payment", paymentDeadline: "2026-11-27T02:00:00Z" },
+    { status: "pending_payment", paymentDeadline: activeDeadline, paidAt: "2026-11-27T01:59:00Z" },
+    { status: "pending_payment", paymentDeadline: activeDeadline, paymentStatus: "late_payment_review" },
+    { status: "pending_payment", paymentDeadline: activeDeadline, hasFinancialIssue: true },
+    { status: "pending_payment", paymentDeadline: activeDeadline, refundStatus: "pending_execution" },
+    { status: "paid", paymentDeadline: activeDeadline },
+    { status: "completed", paymentDeadline: activeDeadline },
+    { status: "disputed", paymentDeadline: activeDeadline },
+    { status: "cancelled", paymentDeadline: activeDeadline },
+    { status: "expired", paymentDeadline: activeDeadline },
+  ]) {
+    assert.equal(isUnpaidOrderCancellable(blockedCase, now), false);
+  }
+
+  const migration = read("docs/sql/phase-10-unpaid-order-cancellation.sql");
+  const verification = read("docs/sql/phase-10-unpaid-order-cancellation.verify.sql");
+  const standalone = migration.match(/\nBEGIN;\n\n([\s\S]+)\n\nCOMMIT;\n?$/)?.[1];
+  const embedded = verification.match(
+    /-- 1\. EXACT EMBEDDED MIGRATION BODY \(docs\/sql\/phase-10-unpaid-order-cancellation\.sql\)\n-- =============================================================================\n\n([\s\S]+?)\n\n-- =============================================================================\n-- 2\. ROLLBACK VERIFICATION TESTS/
+  )?.[1];
+  assert.ok(standalone && embedded);
+  assert.equal(embedded, standalone);
+  assert.match(verification, /\nSET CONSTRAINTS ALL IMMEDIATE;\nROLLBACK;\n?$/);
+  assert.match(migration, /DROP FUNCTION IF EXISTS public\.cancel_unpaid_order_or_checkout_atomic\(uuid, uuid\);/);
+  assert.match(migration, /REVOKE ALL ON FUNCTION public\.cancel_unpaid_order_or_checkout_atomic\(uuid, uuid, uuid, text\) FROM PUBLIC, anon, authenticated;/);
+  assert.match(migration, /GRANT EXECUTE ON FUNCTION public\.cancel_unpaid_order_or_checkout_atomic\(uuid, uuid, uuid, text\) TO service_role;/);
+  assert.match(verification, /array_length\(v_child_orders, 1\) <> 4/);
+  assert.match(verification, /v_cancel\.cancelled_count <> 4/);
+
+  const actions = read("src/app/orders/actions.ts");
+  assert.match(actions, /verifyAndReconcileBillPayment/);
+  assert.match(actions, /service\.rpc\(\s*"cancel_unpaid_order_or_checkout_atomic"/);
+  assert.doesNotMatch(actions, /supabase\.rpc\(\s*"cancel_unpaid_order_or_checkout_atomic"/);
+  assert.match(actions, /p_buyer_id:\s*buyerId/);
+  assert.match(actions, /p_expected_bill_code:\s*billCode/);
+  assert.match(actions, /BILL_STATE_AMBIGUOUS/);
+  assert.match(actions, /BILL_STATE_CHANGED/);
+  const controls = read("src/components/orders/OrderControls.tsx");
+  assert.match(controls, /Cancel Order/);
+  assert.match(controls, /role="dialog"/);
+});
+
+test("FOD03: Pre-order Food blocks PIN reveal and completion before purchased pickup_window_start", () => {
+  const start = "2026-11-28T04:00:00.000Z"; // 28 Nov 2026, 12:00 pm MYT
+  assert.equal(
+    getPreorderCollectionStart([
+      { isFood: true, availabilityMode: "pre_order", pickupWindowStart: start },
+    ]),
+    start
+  );
+  // Packaged Food, ordinary product, and service are unaffected
+  assert.equal(
+    getPreorderCollectionStart([
+      { isFood: true, availabilityMode: "ready", pickupWindowStart: start },
+      { isFood: false, availabilityMode: "ready", pickupWindowStart: null },
+      { isFood: false, availabilityMode: "pre_order", pickupWindowStart: start },
+    ]),
+    null
+  );
+
+  // Strictly before start -> blocked; at exact start or after end -> allowed
+  const startMs = Date.parse(start);
+  assert.equal(isBeforePreorderCollectionStart(start, startMs - 1), true);
+  assert.equal(isBeforePreorderCollectionStart(start, startMs), false);
+  assert.equal(isBeforePreorderCollectionStart(start, startMs + 5 * 60 * 60 * 1000), false);
+  assert.equal(isBeforePreorderCollectionStart(null, startMs - 1), false);
+
+  const msg = formatCollectionNotStartedMessage(start);
+  assert.match(msg, /^Collection has not started yet\. Available from .+ MYT\.$/);
+
+  const migration = read("docs/sql/phase-10f-preorder-early-completion-guard.sql");
+  const verification = read("docs/sql/phase-10f-preorder-early-completion-guard.verify.sql");
+  const standalone = migration.match(/\nBEGIN;\n\n([\s\S]+)\n\nCOMMIT;\n?$/)?.[1];
+  const embedded = verification.match(
+    /-- 1\. EXACT EMBEDDED MIGRATION BODY \(docs\/sql\/phase-10f-preorder-early-completion-guard\.sql\)\n-- =============================================================================\n\n([\s\S]+?)\n\n-- =============================================================================\n-- 2\. ROLLBACK VERIFICATION TESTS/
+  )?.[1];
+  assert.ok(standalone && embedded);
+  assert.equal(embedded, standalone);
+  assert.match(verification, /\nSET CONSTRAINTS ALL IMMEDIATE;\nROLLBACK;\n?$/);
+
+  const actions = read("src/app/orders/actions.ts");
+  assert.match(actions, /readOrderPreorderCollectionStart/);
+  assert.match(actions, /COLLECTION_NOT_STARTED/);
+  assert.match(read("src/components/orders/CompletionPin.tsx"), /isBeforePreorderCollectionStart/);
+  assert.match(read("src/components/orders/SellerCompleteOrder.tsx"), /isBeforePreorderCollectionStart/);
 });

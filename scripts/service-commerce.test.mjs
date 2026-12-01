@@ -235,7 +235,7 @@ test("seller & admin analytics include paid service orders without double-counti
   assert.equal(sellerStats.kpis.netCommissionSen, 90);
   assert.equal(sellerStats.kpis.netSellerEarningsSen, 4410);
   assert.equal(sellerStats.kpis.completedOrders, 1);
-  assert.equal(sellerStats.kpis.serviceRequests, 1);
+  assert.equal(sellerStats.kpis.paidServiceOrders, 1);
   assert.equal(sellerStats.kpis.completedServices, 1);
 
   const adminStats = computeAdminPlatformAnalytics(dataset, win);

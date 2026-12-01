@@ -72,22 +72,22 @@ export function OfferCard({
         : null;
 
   let statusLabel = offer.parentOfferId ? "Counter Offer" : "Pending Offer";
-  let statusColor = "text-[#1D70B8]";
+  let statusBadgeClass = "bg-[#E4F0FC] text-[#14538A]";
   if (effectiveStatus === "accepted") {
     statusLabel = "Accepted · 30m Hold";
-    statusColor = "text-[#008285]";
+    statusBadgeClass = "bg-[#DDF5F2] text-[#006B6E]";
   } else if (effectiveStatus === "superseded") {
-    statusLabel = "Superseded";
-    statusColor = "text-[#6B6779]";
+    statusLabel = "Replaced";
+    statusBadgeClass = "bg-[#F0EEF3] text-[#5B5668]";
   } else if (effectiveStatus === "declined") {
     statusLabel = "Declined";
-    statusColor = "text-[#B42318]";
+    statusBadgeClass = "bg-[#FEF2F2] text-[#B42318]";
   } else if (effectiveStatus === "cancelled") {
     statusLabel = "Cancelled";
-    statusColor = "text-[#6B6779]";
+    statusBadgeClass = "bg-[#F0EEF3] text-[#5B5668]";
   } else if (effectiveStatus === "expired") {
     statusLabel = "Expired";
-    statusColor = "text-[#6B6779]";
+    statusBadgeClass = "bg-[#F0EEF3] text-[#5B5668]";
   }
 
   const actionVerb = offer.parentOfferId ? "countered" : "offered";
@@ -112,23 +112,13 @@ export function OfferCard({
       data-offer-id={offer.id}
     >
       <div
-        className={`w-full max-w-[330px] rounded-2xl border border-[#E6E3EE] bg-white p-3.5 sm:p-4 ${
-          effectiveStatus === "superseded" ? "opacity-75" : ""
+        className={`w-full max-w-[340px] rounded-[16px] border border-[#E2E0EB] bg-white px-3 py-2.5 shadow-[0_1px_4px_rgba(20,18,26,0.03)] ${
+          effectiveStatus === "superseded" ? "opacity-80" : ""
         }`}
       >
-        <div className="flex items-center justify-between gap-2 text-xs">
-          <span className="inline-flex items-center gap-1 font-semibold text-[#6B6779]">
-            <Tag className="h-3.5 w-3.5 text-[#4E2A84]" aria-hidden="true" />
-            <span>
-              {isProposer ? `You ${actionVerb}` : `${peerName} ${actionVerb}`}
-            </span>
-          </span>
-          <span className={`font-bold ${statusColor}`}>{statusLabel}</span>
-        </div>
-
-        <div className="mt-2 flex items-center gap-3">
+        <div className="flex items-center gap-2.5">
           {offer.variantImageUrl ? (
-            <div className="h-11 w-11 shrink-0 overflow-hidden rounded-xl border border-[#E6E3EE] bg-[#F7F6FA]">
+            <div className="h-10 w-10 shrink-0 overflow-hidden rounded-xl border border-[#E6E3EE] bg-[#F7F6FA]">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={offer.variantImageUrl}
@@ -137,18 +127,39 @@ export function OfferCard({
               />
             </div>
           ) : null}
+
           <div className="min-w-0 flex-1">
-            <p className="text-xl font-extrabold tracking-tight text-[#4E2A84]">
-              {formatSenToRm(offer.offerPriceSen)}
-            </p>
-            {listingTitle ? (
-              <p className="mt-0.5 truncate text-xs text-[#4A4656]">
-                {listingTitle}
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex min-w-0 items-center gap-1 truncate text-[11.5px] font-medium text-[#6B6779]">
+                <Tag
+                  className="h-3 w-3 shrink-0 text-[#4E2A84]"
+                  aria-hidden="true"
+                />
+                <span className="truncate">
+                  {isProposer ? `You ${actionVerb}` : `${peerName} ${actionVerb}`}
+                </span>
+              </span>
+              <span
+                className={`shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-semibold leading-tight ${statusBadgeClass}`}
+              >
+                {statusLabel}
+              </span>
+            </div>
+
+            <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+              <p className="tabular-price text-[16px] font-bold tracking-[-0.015em] text-[#4E2A84]">
+                {formatSenToRm(offer.offerPriceSen)}
               </p>
-            ) : null}
+              {listingTitle ? (
+                <p className="min-w-0 truncate text-[12px] font-medium text-[#4A4656]">
+                  {listingTitle}
+                </p>
+              ) : null}
+            </div>
+
             {offer.variantLabel ? (
-              <p className="mt-1 inline-block rounded-md bg-[#F4F1FA] px-2 py-0.5 text-[11px] font-semibold text-[#4E2A84]">
-                Variation: {offer.variantLabel}
+              <p className="mt-0.5 inline-block rounded-md bg-[#F4F1FA] px-1.5 py-0.5 text-[10.5px] font-semibold text-[#4E2A84]">
+                {offer.variantLabel}
               </p>
             ) : null}
           </div>
@@ -316,7 +327,7 @@ export function OfferCard({
         ) : null}
       </div>
 
-      <span className="mt-1 px-1 text-[11px] text-[#6B6779]">
+      <span className="mt-0.5 px-1 text-[10.5px] text-[#7A7588]">
         {formatOfferTime(offer.createdAt)}
       </span>
     </div>

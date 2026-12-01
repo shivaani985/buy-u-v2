@@ -5,7 +5,11 @@ import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 
 import { createPortal } from "react-dom";
 import { AlertTriangle, Eye, EyeOff, KeyRound, X } from "lucide-react";
 import { verifySellerPickupPinAction } from "@/app/orders/actions";
-import { normalizePickupPinInput } from "@/lib/orders/lifecycle";
+import {
+  formatCollectionNotStartedMessage,
+  isBeforePreorderCollectionStart,
+  normalizePickupPinInput,
+} from "@/lib/orders/lifecycle";
 import { formatMytDateTime } from "@/lib/financials/policy";
 import { orderButton, orderPrimary } from "@/components/orders/OrderDisplay";
 
@@ -17,7 +21,12 @@ export function SellerCompleteOrder({
   failedAttempts,
   now,
   eligible,
+  collectionStart,
   onSuccess,
+  fullWidth = false,
+  defaultOpen = false,
+  hideTrigger = false,
+  onClose,
 }: {
   id: string;
   code: string;
@@ -26,7 +35,12 @@ export function SellerCompleteOrder({
   failedAttempts: number;
   now: number;
   eligible: boolean;
+  collectionStart?: string | null;
   onSuccess?: (message: string) => void;
+  fullWidth?: boolean;
+  defaultOpen?: boolean;
+  hideTrigger?: boolean;
+  onClose?: () => void;
 }) {
   const router = useRouter();
   const titleId = useId();
@@ -35,7 +49,7 @@ export function SellerCompleteOrder({
   const dialogRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   const [pin, setPin] = useState("");
   const [showPin, setShowPin] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -45,6 +59,7 @@ export function SellerCompleteOrder({
   const [attempts, setAttempts] = useState(failedAttempts);
 
   const locked = Boolean(lock && Date.parse(lock) > now);
+  const beforeCollection = isBeforePreorderCollectionStart(collectionStart, now);
   const legacy = mode === "legacy";
 
   const closeDialog = useCallback(() => {
@@ -53,7 +68,8 @@ export function SellerCompleteOrder({
     setPin("");
     setShowPin(false);
     setMessage("");
-  }, [busy]);
+    onClose?.();
+  }, [busy, onClose]);
 
   useEffect(() => {
     if (!open || typeof document === "undefined") return;
@@ -126,7 +142,7 @@ export function SellerCompleteOrder({
 
   async function complete(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pin.length !== 6 || locked || busy) return;
+    if (beforeCollection || pin.length !== 6 || locked || busy) return;
     setBusy(true);
     setMessage("");
     try {
@@ -150,21 +166,41 @@ export function SellerCompleteOrder({
   }
 
   return (
-    <div>
-      {eligible && mode !== "unavailable" && !success ? (
-        <button
-          ref={triggerRef}
-          type="button"
-          className={orderPrimary}
-          onClick={() => {
-            setPin("");
-            setShowPin(false);
-            setMessage("");
-            setOpen(true);
-          }}
-        >
-          {legacy ? "Verify PIN" : "Complete Order"}
-        </button>
+    <div className={fullWidth ? "w-full" : undefined}>
+      {!hideTrigger && eligible && mode !== "unavailable" && !success ? (
+        <div className={fullWidth ? "flex w-full flex-col gap-2" : "flex flex-col items-start gap-1.5"}>
+          <button
+            ref={triggerRef}
+            type="button"
+            disabled={beforeCollection}
+            className={
+              fullWidth
+                ? "bu-press inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#4E2A84] px-4 text-[14px] font-semibold text-white shadow-[0_4px_12px_rgba(78,42,132,0.22)] transition-colors hover:bg-[#381C63] disabled:cursor-not-allowed disabled:bg-[#C7BDD8] disabled:shadow-none"
+                : orderPrimary
+            }
+            onClick={() => {
+              if (beforeCollection) return;
+              setPin("");
+              setShowPin(false);
+              setMessage("");
+              setOpen(true);
+            }}
+          >
+            {legacy ? "Verify PIN" : "Complete Order"}
+          </button>
+          {beforeCollection ? (
+            <p
+              role="status"
+              className={
+                fullWidth
+                  ? "rounded-xl border border-[#E2D8F2] bg-[#F6F2FC] px-3.5 py-2.5 text-[12px] font-medium leading-relaxed text-[#4E2A84]"
+                  : "text-xs font-semibold text-amber-900"
+              }
+            >
+              {formatCollectionNotStartedMessage(collectionStart)}
+            </p>
+          ) : null}
+        </div>
       ) : null}
 
       {success && !onSuccess ? (

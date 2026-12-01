@@ -1,11 +1,7 @@
 import type { Metadata } from "next";
-import {
-  SellerBankClient,
-  type MaskedSellerBankAccount,
-} from "@/components/seller/SellerBankClient";
+import { SellerBankClient } from "@/components/seller/SellerBankClient";
 import { SellerGate } from "@/components/seller/SellerGate";
-import { SellerNav } from "@/components/seller/SellerNav";
-import { getSellerNewOrderCount } from "@/lib/seller/data";
+import type { MaskedSellerBankAccount } from "@/lib/financials/bank-view";
 import { evaluateSellerEligibility } from "@/lib/seller/validation";
 import {
   createSupabaseServerClient,
@@ -13,8 +9,8 @@ import {
 } from "@/lib/supabase/server";
 
 export const metadata: Metadata = {
-  title: "Payout Bank Account",
-  description: "Manage your encrypted Malaysian payout bank account on Buy-U.",
+  title: "Bank Account",
+  description: "Manage your registered payout account for seller withdrawals.",
 };
 
 export const dynamic = "force-dynamic";
@@ -27,56 +23,48 @@ export default async function SellerBankPage() {
     return <SellerGate eligibility={eligibility} nextPath="/seller/bank" />;
   }
 
-  const [supabase, newOrderCount] = await Promise.all([
-    createSupabaseServerClient(),
-    getSellerNewOrderCount(session),
-  ]);
+  const supabase = await createSupabaseServerClient();
+  let accountAvailable = false;
   let account: MaskedSellerBankAccount | null = null;
 
   if (supabase && session.profile?.id) {
     // Strictly select masked non-sensitive columns ONLY
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from("seller_payout_accounts")
       .select(
-        "bank_name,account_holder_name,account_number_masked,validation_status,is_active,updated_at"
+        "bank_name,account_holder_name,account_number_masked,validation_status,is_active,deactivated_at,updated_at"
       )
       .eq("seller_id", session.profile.id)
       .maybeSingle();
 
-    const row = data as {
-      bank_name: string;
-      account_holder_name: string;
-      account_number_masked: string | null;
-      validation_status: string | null;
-      is_active: boolean | null;
-      updated_at: string;
-    } | null;
+    if (!error) {
+      accountAvailable = true;
+      const row = data as {
+        bank_name: string;
+        account_holder_name: string;
+        account_number_masked: string | null;
+        validation_status: string | null;
+        is_active: boolean | null;
+        deactivated_at: string | null;
+        updated_at: string;
+      } | null;
 
-    if (row) {
-      account = {
-        bankName: row.bank_name,
-        accountHolderName: row.account_holder_name,
-        accountNumberMasked: row.account_number_masked || "****",
-        validationStatus: row.validation_status || "re_registration_required",
-        isActive: row.is_active === true && row.validation_status === "validated",
-        updatedAt: row.updated_at,
-      };
+      if (row) {
+        const status = row.validation_status || "re_registration_required";
+        account = {
+          bankName: row.bank_name,
+          accountHolderName: row.account_holder_name,
+          accountNumberMasked: row.account_number_masked || "****",
+          validationStatus: status,
+          isActive: row.is_active === true && status === "validated",
+          deactivatedAt: row.deactivated_at ?? null,
+          updatedAt: row.updated_at,
+        };
+      }
     }
   }
 
   return (
-    <div className="mx-auto w-full max-w-[1200px] space-y-6 px-4 py-6 sm:px-6 lg:px-10">
-      <SellerNav newOrderCount={newOrderCount} />
-      <div>
-        <h1 className="text-2xl font-extrabold tracking-[-0.02em] text-[#14121A] sm:text-3xl">
-          Payout Bank Account
-        </h1>
-        <p className="mt-1 text-sm text-[#6B6779]">
-          Register a Malaysian bank account for automated seller withdrawals
-          (FYP simulated disbursement).
-        </p>
-      </div>
-      <SellerBankClient account={account} />
-    </div>
+    <SellerBankClient account={account} accountAvailable={accountAvailable} />
   );
 }

@@ -85,6 +85,64 @@ export function toMytDayKey(isoOrMs: string | number): string {
   return `${y}-${m}-${day}`;
 }
 
+function parseMytDate(value?: string | null): number | null {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const time = Date.parse(`${value}T00:00:00+08:00`);
+  return toMytDayKey(time) === value ? time : null;
+}
+
+export function resolveSellerReportingWindow(
+  range: string | null | undefined,
+  nowMs: number = Date.now(),
+  start?: string | null,
+  end?: string | null,
+  fallback: "7d" | "30d" = "30d"
+): AnalyticsDateWindow | null {
+  if (range === "custom") {
+    const startMs = parseMytDate(start);
+    const lastDayMs = parseMytDate(end);
+    if (startMs === null || lastDayMs === null || lastDayMs < startMs) return null;
+    const endMs = lastDayMs + DAY_MS;
+    return { key: range, startMs, endMs, prevStartMs: startMs - (endMs - startMs), prevEndMs: startMs };
+  }
+  const key = range === "7d" || range === "30d" || range === "90d" || range === "this_month" || range === "all"
+    ? range : fallback;
+  const window = resolveAnalyticsWindow(key, nowMs);
+  if (key === "this_month" && window.startMs !== null) {
+    const elapsed = nowMs - window.startMs;
+    window.prevStartMs = elapsed > 0 ? window.startMs - elapsed : null;
+    window.prevEndMs = elapsed > 0 ? window.startMs : null;
+  }
+  return window;
+}
+
+export function bucketSellerSalesTrend(
+  trend: Array<{ day: string; salesSen: number; orders: number }>,
+  window: AnalyticsDateWindow
+) {
+  const start = window.startMs ?? parseMytDate(trend[0]?.day);
+  if (start === null || start >= window.endMs) return [];
+  const dayStart = Math.floor((start + MYT_OFFSET_MS) / DAY_MS) * DAY_MS - MYT_OFFSET_MS;
+  const days = Math.ceil((window.endMs - dayStart) / DAY_MS);
+  const bucketDays = days <= 93 ? 1 : Math.max(7, Math.ceil(days / (93 * 7)) * 7);
+  const buckets = Array.from({ length: Math.ceil(days / bucketDays) }, (_, index) => {
+    const startMs = dayStart + index * bucketDays * DAY_MS;
+    const lastMs = Math.min(window.endMs - 1, startMs + bucketDays * DAY_MS - 1);
+    const first = toMytDayKey(startMs);
+    const last = toMytDayKey(lastMs);
+    return { day: first, label: first === last ? first : `${first} – ${last}`, salesSen: 0, orders: 0 };
+  });
+  for (const point of trend) {
+    const time = parseMytDate(point.day);
+    if (time === null) continue;
+    const bucket = buckets[Math.floor((time - dayStart) / (bucketDays * DAY_MS))];
+    if (!bucket) continue;
+    bucket.salesSen += point.salesSen;
+    bucket.orders += point.orders;
+  }
+  return buckets;
+}
+
 function inRange(iso: string | null | undefined, startMs: number | null, endMs: number): boolean {
   if (!iso) return false;
   const ms = Date.parse(iso);
@@ -94,6 +152,7 @@ function inRange(iso: string | null | undefined, startMs: number | null, endMs: 
 }
 
 export interface AnalyticsDatasetInput {
+  adminUserIds?: string[];
   profiles: Array<{
     id: string;
     university_role: string;
@@ -110,6 +169,7 @@ export interface AnalyticsDatasetInput {
     category_id: string;
     is_food: boolean;
     has_variants?: boolean;
+    image_paths?: string[] | null;
     quantity: number;
     reserved_quantity: number;
     status: string;
@@ -129,12 +189,14 @@ export interface AnalyticsDatasetInput {
     created_at: string;
   }>;
   orderItems: Array<{
+    id?: string;
     order_id: string;
     listing_id: string | null;
     title_snapshot: string;
     unit_sen: number;
     quantity: number;
     is_service?: boolean | null;
+    service_mode?: string | null;
   }>;
   checkoutSessions: Array<{
     id: string;
@@ -189,6 +251,9 @@ export interface AnalyticsDatasetInput {
   disputes: Array<{ id: string; order_id: string; status: string; created_at: string; resolved_at?: string | null }>;
 }
 
+export type SellerAnalyticsDataset = Pick<AnalyticsDatasetInput,
+  "listings" | "orders" | "orderItems" | "checkoutSessions" | "legacyPayments" | "refunds" | "views" | "favourites" | "reviews">;
+
 /**
  * Exact integer-sen proportional allocation using largest-remainder distribution
  * (tie-broken deterministically by ascending index). Guarantees SUM(result) === totalNetSen
@@ -235,9 +300,13 @@ const EXCLUDED_UNPAID = new Set(["pending_payment", "expired", "cancelled", "can
 
 export function computeSellerAnalytics(
   sellerId: string,
-  data: AnalyticsDatasetInput,
+  data: SellerAnalyticsDataset,
   window: AnalyticsDateWindow
 ) {
+  const inPeriod = (iso: string | null | undefined, start: number | null, end: number) => {
+    const time = iso ? Date.parse(iso) : NaN;
+    return Number.isFinite(time) && (start === null || time >= start) && time < end;
+  };
   const csById = new Map(data.checkoutSessions.map((c) => [c.id, c]));
   const payByOrder = new Map(data.legacyPayments.map((p) => [p.order_id, p]));
   const refundByOrder = new Map<string, { product: number; commRev: number; sellerDeduct: number }>();
@@ -252,21 +321,21 @@ export function computeSellerAnalytics(
   }
 
   const sellerListings = data.listings.filter((l) => l.seller_id === sellerId);
-  const listingIds = new Set(sellerListings.map((l) => l.id));
-  const sellerOrders = data.orders.filter((o) => {
+  const listingsById = new Map(sellerListings.map((l) => [l.id, l]));
+  const sellerOrders = Array.from(new Map(data.orders.filter((o) => {
     if (o.seller_id !== sellerId) return false;
-    if (EXCLUDED_UNPAID.has(o.status)) return false;
+    if (EXCLUDED_UNPAID.has(o.status.toLowerCase())) return false;
     return isAuthoritativeOrderPaymentVerified({
       order: o,
       checkoutSession: o.checkout_session_id ? csById.get(o.checkout_session_id) ?? null : null,
       legacyPayment: payByOrder.get(o.id) ?? null,
     });
-  });
+  }).map((o) => [o.id, o])).values());
 
-  const periodOrders = sellerOrders.filter((o) => inRange(o.paid_at, window.startMs, window.endMs));
+  const periodOrders = sellerOrders.filter((o) => inPeriod(o.paid_at, window.startMs, window.endMs));
   const prevOrders =
     window.prevStartMs !== null && window.prevEndMs !== null
-      ? sellerOrders.filter((o) => inRange(o.paid_at, window.prevStartMs, window.prevEndMs!))
+      ? sellerOrders.filter((o) => inPeriod(o.paid_at, window.prevStartMs, window.prevEndMs!))
       : [];
 
   let grossSalesSen = 0;
@@ -317,49 +386,63 @@ export function computeSellerAnalytics(
     {
       listingId: string;
       title: string;
-      unitsSold: number;
+      physicalUnitsPurchased: number;
+      hasPhysicalPurchase: boolean;
       revenueSen: number;
-      orders: number;
-      purchaserEvents: Array<{ buyerId: string; orderTs: number }>;
+      orders: Map<string, { buyerId: string; orderTs: number }>;
     }
   >();
-  let unitsSold = 0;
-  for (const [orderId, items] of itemsByOrder.entries()) {
-    const ord = periodOrderById.get(orderId);
-    if (!ord) continue;
-    const refProd = refundByOrder.get(orderId)?.product ?? 0;
+  let physicalUnitsPurchased = 0;
+  let unattributedRevenueSen = 0;
+  const paidServiceOrders = new Set<string>();
+  for (const ord of periodOrders) {
+    const items = [...(itemsByOrder.get(ord.id) ?? [])].sort((a, b) => (a.id ?? "").localeCompare(b.id ?? ""));
+    const refProd = refundByOrder.get(ord.id)?.product ?? 0;
     const netOrdSen = Math.max(0, ord.subtotal_sen - refProd);
     const lineAllocations = allocateProportionalSen(
       netOrdSen,
       items.map((it) => it.unit_sen * it.quantity)
     );
+    unattributedRevenueSen += netOrdSen - lineAllocations.reduce((total, sen) => total + sen, 0);
     const orderTs = Date.parse(ord.paid_at ?? ord.created_at);
 
     for (let idx = 0; idx < items.length; idx += 1) {
       const oi = items[idx]!;
-      unitsSold += oi.quantity;
-      const lid = oi.listing_id ?? oi.title_snapshot;
+      const lid = oi.listing_id;
+      // Historical data without a purchased classification can use a known seller listing.
+      const service = oi.is_service === true || Boolean(oi.service_mode) ||
+        (oi.is_service == null && lid !== null && listingsById.get(lid)?.kind === "service");
+      if (service) paidServiceOrders.add(ord.id);
+      else physicalUnitsPurchased += oi.quantity;
+      const revenue = lineAllocations[idx] ?? 0;
+      if (!lid) {
+        unattributedRevenueSen += revenue;
+        continue;
+      }
       const cur = productPerf.get(lid) ?? {
         listingId: lid,
         title: oi.title_snapshot,
-        unitsSold: 0,
+        physicalUnitsPurchased: 0,
+        hasPhysicalPurchase: false,
         revenueSen: 0,
-        orders: 0,
-        purchaserEvents: [],
+        orders: new Map<string, { buyerId: string; orderTs: number }>(),
       };
-      cur.unitsSold += oi.quantity;
-      cur.revenueSen += lineAllocations[idx] ?? 0;
-      cur.orders += 1;
-      cur.purchaserEvents.push({ buyerId: ord.buyer_id, orderTs });
+      if (!service) {
+        cur.physicalUnitsPurchased += oi.quantity;
+        cur.hasPhysicalPurchase = true;
+      }
+      cur.revenueSen += revenue;
+      cur.orders.set(ord.id, { buyerId: ord.buyer_id, orderTs });
       productPerf.set(lid, cur);
     }
   }
 
   const periodViews = data.views.filter(
     (v) =>
-      listingIds.has(v.listing_id) &&
+      listingsById.has(v.listing_id) &&
+      Boolean(v.viewer_id) &&
       v.viewer_id !== sellerId &&
-      inRange(v.viewed_at, window.startMs, window.endMs)
+      inPeriod(v.viewed_at, window.startMs, window.endMs)
   );
   // Earliest qualifying view timestamp per (listing, viewer) for true pre-purchase cohort attribution
   const firstViewByListingViewer = new Map<string, Map<string, number>>();
@@ -373,7 +456,7 @@ export function computeSellerAnalytics(
   }
   const favCountByListing = new Map<string, number>();
   for (const f of data.favourites) {
-    if (listingIds.has(f.listing_id)) {
+    if (listingsById.has(f.listing_id)) {
       favCountByListing.set(f.listing_id, (favCountByListing.get(f.listing_id) ?? 0) + 1);
     }
   }
@@ -382,14 +465,15 @@ export function computeSellerAnalytics(
     const viewerMap = firstViewByListingViewer.get(l.id);
     const uniqueViewers = viewerMap?.size ?? 0;
     const perf = productPerf.get(l.id);
-    const ordCount = perf?.orders ?? 0;
-    const uniquePurchasers = new Set((perf?.purchaserEvents ?? []).map((e) => e.buyerId)).size;
+    const ordCount = perf?.orders.size ?? 0;
+    const purchases = Array.from(perf?.orders.values() ?? []);
+    const uniquePurchasers = new Set(purchases.map((e) => e.buyerId)).size;
 
     // P0.17: True attributable viewer-to-purchaser cohort (purchase timestamp >= qualifying view in window).
     // Strictly a subset of uniqueViewers — NEVER relies on clamping! Returns null (N/A) if unattributable.
     const attributablePurchasers = new Set<string>();
     if (viewerMap && perf) {
-      for (const ev of perf.purchaserEvents) {
+      for (const ev of purchases) {
         const firstViewTs = viewerMap.get(ev.buyerId);
         if (firstViewTs !== undefined && !Number.isNaN(ev.orderTs) && ev.orderTs >= firstViewTs) {
           attributablePurchasers.add(ev.buyerId);
@@ -415,53 +499,37 @@ export function computeSellerAnalytics(
       uniquePurchasers,
       attributablePurchasers: attributablePurchasers.size,
       favourites: favCountByListing.get(l.id) ?? 0,
-      unitsSold: perf?.unitsSold ?? 0,
+      physicalUnitsPurchased: perf?.hasPhysicalPurchase ? perf.physicalUnitsPurchased
+        : perf || l.kind === "service" ? null : 0,
+      verifiedPaidOrders: ordCount,
       revenueSen: perf?.revenueSen ?? 0,
       conversionPct,
       ordersPerViewer,
     };
   });
 
-  const sellerServiceListingIds = new Set(
-    sellerListings.filter((l) => l.kind === "service").map((l) => l.id)
-  );
-  const periodServiceOrders = periodOrders.filter((o) => {
-    const items = itemsByOrder.get(o.id) ?? [];
-    return items.some(
-      (oi) =>
-        Boolean(oi.is_service) ||
-        (oi.listing_id !== null && sellerServiceListingIds.has(oi.listing_id))
-    );
-  });
-  const sellerLegacyServices = data.serviceRequests.filter(
-    (sr) => sr.seller_id === sellerId && inRange(sr.created_at, window.startMs, window.endMs)
-  );
-  const sellerServiceTotal = periodServiceOrders.length + sellerLegacyServices.length;
-  const sellerServiceCompleted =
-    periodServiceOrders.filter((o) => o.status === "completed").length +
-    sellerLegacyServices.filter((s) => s.status === "completed").length;
-  const sellerServiceAccepted =
-    periodServiceOrders.length +
-    sellerLegacyServices.filter((s) =>
-      ["accepted", "in_progress", "delivered", "completed"].includes(s.status)
-    ).length;
+  const sellerServiceCompleted = periodOrders.filter((o) => o.status === "completed" && paidServiceOrders.has(o.id)).length;
 
   const sellerReviews = data.reviews.filter((r) => r.seller_id === sellerId);
   const ratingSummary = computeRatingSummary(sellerReviews);
 
-  const byUnits = Array.from(productPerf.values()).sort((a, b) => b.unitsSold - a.unitsSold);
-  const byRevenue = Array.from(productPerf.values()).sort((a, b) => b.revenueSen - a.revenueSen);
+  const ranked = Array.from(productPerf.values(), ({ listingId, title, physicalUnitsPurchased, revenueSen }) => ({
+    listingId, title, physicalUnitsPurchased, revenueSen,
+  }));
+  const byUnits = ranked.filter((row) => row.physicalUnitsPurchased > 0)
+    .sort((a, b) => b.physicalUnitsPurchased - a.physicalUnitsPurchased || a.listingId.localeCompare(b.listingId));
+  const byRevenue = ranked.sort((a, b) => b.revenueSen - a.revenueSen || a.listingId.localeCompare(b.listingId));
 
   const insights: string[] = [];
-  if (byRevenue[0]) {
-    insights.push(`Highest-revenue item: ${byRevenue[0].title} (RM ${(byRevenue[0].revenueSen / 100).toFixed(2)}).`);
+  if (byRevenue[0] && byRevenue[0].revenueSen > 0) {
+    insights.push(`Highest estimated net revenue in this period: ${byRevenue[0].title} (RM ${(byRevenue[0].revenueSen / 100).toFixed(2)}).`);
   }
   if (byUnits[0] && byUnits[0].listingId !== byRevenue[0]?.listingId) {
-    insights.push(`Best-selling by units: ${byUnits[0].title} (${byUnits[0].unitsSold} units).`);
+    insights.push(`Most physical units purchased in this period: ${byUnits[0].title} (${byUnits[0].physicalUnitsPurchased} units).`);
   }
-  const highInterestLowConv = listingPerformance.find((l) => l.uniqueViewers >= 5 && l.unitsSold === 0);
+  const highInterestLowConv = listingPerformance.find((l) => l.uniqueViewers >= 5 && l.verifiedPaidOrders === 0);
   if (highInterestLowConv) {
-    insights.push(`"${highInterestLowConv.title}" has ${highInterestLowConv.uniqueViewers} unique viewers but 0 orders yet.`);
+    insights.push(`"${highInterestLowConv.title}" had ${highInterestLowConv.uniqueViewers} recorded unique viewers and 0 verified paid orders in this period.`);
   }
 
   return {
@@ -472,14 +540,14 @@ export function computeSellerAnalytics(
       salesGrowthPct: computeGrowthPct(netSalesSen, window.prevStartMs !== null ? prevNetSalesSen : null),
       verifiedOrders: periodOrders.length,
       completedOrders,
-      unitsSold,
-      averageOrderValueSen: periodOrders.length > 0 ? Math.round(netSalesSen / periodOrders.length) : 0,
+      physicalUnitsPurchased,
+      averageOrderValueSen: periodOrders.length > 0 ? Math.round(netSalesSen / periodOrders.length) : null,
       netSellerEarningsSen,
       netCommissionSen,
       activeListings: sellerListings.filter((l) => l.status === "published").length,
       totalViews: periodViews.length,
-      totalFavourites: data.favourites.filter((f) => listingIds.has(f.listing_id)).length,
-      serviceRequests: sellerServiceTotal,
+      totalFavourites: Array.from(favCountByListing.values()).reduce((sum, count) => sum + count, 0),
+      paidServiceOrders: paidServiceOrders.size,
       completedServices: sellerServiceCompleted,
       averageRating: ratingSummary.averageRating,
       reviewCount: ratingSummary.totalReviews,
@@ -488,13 +556,7 @@ export function computeSellerAnalytics(
     topByUnits: byUnits.slice(0, 5),
     topByRevenue: byRevenue.slice(0, 5),
     listingPerformance,
-    serviceSummary: {
-      total: sellerServiceTotal,
-      accepted: sellerServiceAccepted,
-      completed: sellerServiceCompleted,
-      declined: sellerLegacyServices.filter((s) => s.status === "declined").length,
-      cancelled: sellerLegacyServices.filter((s) => s.status === "cancelled").length,
-    },
+    unattributedRevenueSen,
     ratingSummary,
     insights,
   };
@@ -530,11 +592,15 @@ export function computeAdminPlatformAnalytics(
   const periodOrders = verifiedOrdersAll.filter((o) => inRange(o.paid_at, window.startMs, window.endMs));
   const listingById = new Map(data.listings.map((l) => [l.id, l]));
 
+  // Exclude dedicated administrator accounts from campus membership & participation statistics
+  const adminIdSet = new Set(data.adminUserIds ?? []);
+  const campusProfiles = data.profiles.filter((p) => !adminIdSet.has(p.id));
+
   // Genuine active users in period (dated platform events + last_active_at — NEVER merely status='active')
   const activeUserIds = new Set<string>();
   const activeUsersByDay = new Map<string, Set<string>>();
   function recordDatedActivity(iso: string | null | undefined, userId: string) {
-    if (!inRange(iso, window.startMs, window.endMs)) return;
+    if (adminIdSet.has(userId) || !inRange(iso, window.startMs, window.endMs)) return;
     activeUserIds.add(userId);
     const dk = toMytDayKey(iso!);
     if (!dk) return;
@@ -543,7 +609,7 @@ export function computeAdminPlatformAnalytics(
     activeUsersByDay.set(dk, s);
   }
 
-  for (const p of data.profiles) {
+  for (const p of campusProfiles) {
     if (inRange(p.last_active_at, window.startMs, window.endMs)) activeUserIds.add(p.id);
   }
   for (const o of periodOrders) {
@@ -700,7 +766,6 @@ export function computeAdminPlatformAnalytics(
     inRange(s.created_at, window.startMs, window.endMs)
   );
   // Paid service orders (orders table) and historical legacy requests (service_requests table) are disjoint; no double-counting.
-  const periodServices = [...periodLegacyServices];
   const completedServices =
     periodServiceOrders.filter((o) => o.status === "completed").length +
     periodLegacyServices.filter((s) => s.status === "completed").length;
@@ -737,13 +802,13 @@ export function computeAdminPlatformAnalytics(
 
   return {
     overview: {
-      totalMembers: data.profiles.length,
-      studentsCount: data.profiles.filter((p) => p.university_role === "student").length,
-      staffCount: data.profiles.filter((p) => p.university_role === "staff").length,
-      activeStatusCount: data.profiles.filter((p) => p.status === "active").length,
-      restrictedCount: data.profiles.filter((p) => p.status !== "active").length,
+      totalMembers: campusProfiles.length,
+      studentsCount: campusProfiles.filter((p) => p.university_role === "student").length,
+      staffCount: campusProfiles.filter((p) => p.university_role === "staff").length,
+      activeStatusCount: campusProfiles.filter((p) => p.status === "active").length,
+      restrictedCount: campusProfiles.filter((p) => p.status !== "active").length,
       measuredActiveUsers: activeUserIds.size,
-      newRegistrations: data.profiles.filter((p) => inRange(p.created_at, window.startMs, window.endMs)).length,
+      newRegistrations: campusProfiles.filter((p) => inRange(p.created_at, window.startMs, window.endMs)).length,
       activeSellers: new Set(data.listings.filter((l) => l.status === "published").map((l) => l.seller_id)).size,
       activeListings: data.listings.filter((l) => l.status === "published").length,
       verifiedCheckouts: verifiedCheckoutKeys.size,
@@ -797,6 +862,7 @@ export function computeAdminPlatformAnalytics(
       ).length,
       activeDisputes: data.disputes.filter((d) => d.status === "open" || d.status === "under_review").length,
       resolvedDisputes: data.disputes.filter((d) => d.status === "resolved").length,
+      periodDisputes: periodDisputes.length,
       disputeRatePct:
         periodOrders.length > 0 ? Number(((periodDisputes.length / periodOrders.length) * 100).toFixed(1)) : null,
       hiddenReviews: data.reviews.filter((r) => r.hidden).length,

@@ -3,11 +3,11 @@ import Link from "next/link";
 import { AlertCircle, Lock, RefreshCw } from "lucide-react";
 import { MessagesClient } from "@/components/messages/MessagesClient";
 import { getMessagesPageData } from "@/lib/messages/data";
-import { contextArgs, parseChatTarget, type ChatReference } from "@/lib/messages/context";
+import { contextArgs, enrichOrderReferenceImages, parseChatTarget, type ChatReference } from "@/lib/messages/context";
 import { createSupabaseServerClient, getSessionSummary } from "@/lib/supabase/server";
 
 export const metadata: Metadata = {
-  title: "Messages",
+  title: "Chats",
   description: "Chat with verified UMSKAL campus buyers and sellers.",
 };
 
@@ -47,29 +47,32 @@ export default async function MessagesPage({
         p_conversation: requestedConvId,
         ...contextArgs(target),
       });
-      if (response?.data) draft = { key: sp.draft, reference: response.data as ChatReference };
+      if (response?.data && supabase) {
+        const reference = response.data as ChatReference;
+        await enrichOrderReferenceImages(supabase, [reference]);
+        draft = { key: sp.draft, reference };
+      }
     }
     if (!draft) draftError = "This item is no longer available to reference.";
   }
 
+  const showWorkspace = data.eligibility.eligible && !data.error;
+
   return (
-    <div className="mx-auto w-full max-w-[1380px] px-4 py-6 sm:px-6 lg:px-10">
-      <div className="mb-5 flex flex-wrap items-baseline justify-between gap-2">
-        <div>
-          <h1 className="text-2xl font-extrabold tracking-[-0.02em] text-[#14121A] sm:text-3xl">
-            Messages
+    <div
+      className={
+        showWorkspace
+          ? "mx-auto w-full max-w-[1440px] px-3 pt-2.5 pb-4 sm:px-5 lg:px-6"
+          : "mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 lg:px-10"
+      }
+    >
+      {!showWorkspace ? (
+        <div className="mb-5">
+          <h1 className="text-2xl font-bold tracking-[-0.025em] text-[#14121A] sm:text-3xl">
+            Chats
           </h1>
-          <p className="mt-1 text-sm text-[#6B6779]">
-            Direct campus messaging with verified UMSKAL students and staff.
-          </p>
         </div>
-        {data.eligibility.eligible && data.totalUnread > 0 ? (
-          <p className="text-xs font-bold text-[#4E2A84]">
-            {data.totalUnread} unread{" "}
-            {data.totalUnread === 1 ? "message" : "messages"}
-          </p>
-        ) : null}
-      </div>
+      ) : null}
 
       {!data.eligibility.eligible ? (
         <section className="rounded-2xl border border-[#E6E3EE] bg-white p-6 sm:p-8">

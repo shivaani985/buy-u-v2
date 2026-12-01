@@ -17,7 +17,7 @@ interface LoginPageProps {
 
 export default async function LoginPage({ searchParams }: LoginPageProps) {
   const [session, sp] = await Promise.all([getSessionSummary(), searchParams]);
-  const nextPath = sanitizeNextPath(sp.next, "/marketplace");
+  const nextPath = sanitizeNextPath(sp.next, "/");
 
   if (session.isActiveMember) {
     redirect(nextPath);
@@ -27,6 +27,8 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
     <AuthLayout
       title="Sign in to"
       accentWord="Buy-U"
+      showBrandLockup={false}
+      signInMode="member"
       subtitle="Use your official Universiti Malaysia Sabah student (@iluv.ums.edu.my) or staff (@ums.edu.my) account to access the Buy-U marketplace."
       footer={
         <p>

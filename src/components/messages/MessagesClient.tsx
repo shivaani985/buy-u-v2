@@ -57,6 +57,7 @@ import {
   validateAttachmentFileMeta,
 } from "@/lib/messages/validation";
 import { formatSenToRm, resolvePublicStorageUrl } from "@/lib/format";
+import { MemberAvatar } from "@/components/shared/MemberAvatar";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { getPublicSupabaseEnv } from "@/lib/supabase/env";
 
@@ -98,12 +99,12 @@ interface OptimisticMessage {
 const CONV_ID_RE =
   /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
-function getInitials(name: string): string {
-  const [first, second] = name.trim().split(/\s+/).filter(Boolean);
-  if (!first) return "BU";
-  if (!second) return first.slice(0, 2).toUpperCase();
-  return `${first.charAt(0)}${second.charAt(0)}`.toUpperCase();
-}
+const CHAT_WALLPAPER_STYLE = {
+  backgroundImage:
+    "linear-gradient(rgba(250, 249, 252, 0.52), rgba(250, 249, 252, 0.52)), url('/images/messages/chat-bg.webp')",
+  backgroundRepeat: "repeat",
+  backgroundSize: "512px 341px",
+} as const;
 
 function formatMessageTime(iso: string): string {
   const d = new Date(iso);
@@ -112,6 +113,26 @@ function formatMessageTime(iso: string): string {
     timeZone: "Asia/Kuala_Lumpur",
     day: "numeric",
     month: "short",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(d);
+}
+
+function formatDayPill(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return new Intl.DateTimeFormat("en-MY", {
+    timeZone: "Asia/Kuala_Lumpur",
+    day: "numeric",
+    month: "short",
+  }).format(d);
+}
+
+function formatClockTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return new Intl.DateTimeFormat("en-MY", {
+    timeZone: "Asia/Kuala_Lumpur",
     hour: "numeric",
     minute: "2-digit",
   }).format(d);
@@ -1052,23 +1073,46 @@ export function MessagesClient({
     );
   }
 
+  const totalUnreadCount = conversations.reduce(
+    (sum, c) => sum + Math.max(0, c.unreadCount || 0),
+    0
+  );
+
   return (
-    <div ref={chatRef} className={`grid min-w-0 grid-cols-1 overflow-hidden border border-[#E6E3EE] bg-white
-      lg:static lg:h-[min(72dvh,760px)] lg:min-h-[530px] lg:grid-cols-[minmax(240px,3fr)_minmax(0,7fr)] lg:rounded-2xl
-      ${mobileShowChat ? "max-lg:fixed max-lg:inset-x-0 max-lg:top-[var(--chat-top,0px)] max-lg:z-[80] max-lg:h-[var(--chat-height,100dvh)]"
-        : "rounded-2xl"}`}>
-      {/* LEFT PANE: Searchable Conversation List */}
+    <div
+      ref={chatRef}
+      className={`grid min-w-0 grid-cols-1 lg:static lg:h-[calc(100dvh-96px)] lg:min-h-[600px] lg:max-h-[960px] lg:grid-cols-[320px_minmax(0,1fr)] lg:gap-4 ${
+        mobileShowChat
+          ? "max-lg:fixed max-lg:inset-x-0 max-lg:top-[var(--chat-top,0px)] max-lg:z-[80] max-lg:h-[var(--chat-height,100dvh)] max-lg:bg-white"
+          : ""
+      }`}
+    >
+      {/* LEFT FLOATING CARD: Chats Header + Search + Conversation List with Unread Number Badges */}
       <aside
-        aria-label="Conversations"
-        className={`min-h-0 min-w-0 flex-col border-b border-[#ECEAF3] lg:border-r lg:border-b-0 ${
-          mobileShowChat ? "hidden lg:flex" : "flex"
+        aria-label="Chats"
+        className={`min-h-0 min-w-0 flex-col overflow-hidden rounded-[20px] border border-[#E2E0EB] bg-white shadow-[0_2px_10px_rgba(20,18,26,0.04)] ${
+          mobileShowChat ? "hidden lg:flex" : "flex max-lg:min-h-[calc(100dvh-112px)]"
         }`}
       >
-        <div className="border-b border-[#ECEAF3] p-3.5">
+        <div className="shrink-0 border-b border-[#ECEAF3] px-4 pt-4 pb-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <h1 className="text-[22px] font-bold leading-tight tracking-[-0.025em] text-[#14121A]">
+              Chats
+            </h1>
+            {totalUnreadCount > 0 ? (
+              <span
+                aria-label={`${totalUnreadCount} unread messages`}
+                className="tabular-price inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#EDE5F6] px-2 text-[11px] font-bold text-[#4E2A84]"
+              >
+                {totalUnreadCount > 99 ? "99+" : totalUnreadCount}
+              </span>
+            ) : null}
+          </div>
+
           <label htmlFor="messages-search" className="sr-only">
-            Search conversations
+            Search chats
           </label>
-          <div className="flex items-center rounded-xl border border-[#DCD9E6] bg-[#FAF9FC] px-3 py-2 focus-within:border-[#4E2A84] focus-within:bg-white">
+          <div className="mt-3 flex h-9 items-center rounded-full border border-transparent bg-[#F0EEF3] px-3 transition-colors focus-within:border-[#4E2A84]/40 focus-within:bg-white">
             <Search
               className="mr-2 h-4 w-4 shrink-0 text-[#6B6779]"
               aria-hidden="true"
@@ -1079,12 +1123,12 @@ export function MessagesClient({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search chats..."
-              className="w-full bg-transparent text-xs text-[#14121A] placeholder:text-[#6B6779] focus:outline-none"
+              className="w-full bg-transparent text-[13px] text-[#14121A] placeholder:text-[#767185] focus:outline-none"
             />
           </div>
         </div>
 
-        <ul className="flex-1 divide-y divide-[#F1EFF6] overflow-y-auto">
+        <ul className="flex-1 space-y-0.5 overflow-y-auto p-2">
           {filteredConversations.length === 0 ? (
             <li className="p-5 text-center text-xs text-[#6B6779]">
               No matching conversations.
@@ -1093,49 +1137,64 @@ export function MessagesClient({
             filteredConversations.map((conv) => {
               const isSelected = conv.id === activeConversation?.id;
               const name = conv.peer.shopName || conv.peer.displayName;
+              const unread = Math.max(0, conv.unreadCount || 0);
               return (
                 <li key={conv.id}>
                   <Link
                     href={`/messages?c=${encodeURIComponent(conv.id)}`}
                     onClick={() => setMobileShowChat(true)}
-                    className={`flex items-start gap-3 px-3.5 py-3 transition ${
+                    className={`flex items-center gap-3 rounded-[14px] px-3 py-2.5 transition-colors duration-150 ${
                       isSelected
-                        ? "bg-[#F6F3FB]"
-                        : "bg-white hover:bg-[#FAF9FC]"
+                        ? "bg-[#EDE5F6]"
+                        : "bg-white hover:bg-[#F7F5FB]"
                     }`}
                   >
-                    {conv.peer.logoUrl ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={conv.peer.logoUrl}
-                        alt={name}
-                        className="h-9 w-9 shrink-0 rounded-xl border border-[#E6E3EE] object-cover"
-                      />
-                    ) : (
-                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#4E2A84] text-xs font-bold text-white">
-                        {getInitials(name)}
-                      </div>
-                    )}
+                    <MemberAvatar
+                      name={conv.peer.displayName}
+                      src={conv.peer.avatarUrl}
+                      className="size-10 text-xs"
+                    />
 
                     <div className="min-w-0 flex-1">
                       <div className="flex items-baseline justify-between gap-2">
-                        <p className="truncate text-sm font-bold text-[#14121A]">
+                        <p
+                          className={`truncate text-[13.5px] leading-snug ${
+                            unread > 0 || isSelected
+                              ? "font-bold text-[#14121A]"
+                              : "font-semibold text-[#14121A]"
+                          }`}
+                        >
                           {name}
                         </p>
-                        <span className="shrink-0 text-[11px] text-[#6B6779]">
+                        <span
+                          className={`shrink-0 text-[11px] ${
+                            unread > 0
+                              ? "font-semibold text-[#4E2A84]"
+                              : "text-[#6B6779]"
+                          }`}
+                        >
                           {formatMessageTime(conv.lastMessageAt)}
                         </span>
                       </div>
 
                       <div className="mt-0.5 flex items-center justify-between gap-2">
-                        <p className="truncate text-xs text-[#6B6779]">
+                        <p
+                          className={`truncate text-[12px] ${
+                            unread > 0
+                              ? "font-medium text-[#14121A]"
+                              : "text-[#6B6779]"
+                          }`}
+                        >
                           {conv.lastMessageSenderId === currentUserId
                             ? `You: ${conv.lastMessagePreview}`
                             : conv.lastMessagePreview}
                         </p>
-                        {conv.unreadCount > 0 ? (
-                          <span className="shrink-0 text-[11px] font-bold text-[#4E2A84]">
-                            {conv.unreadCount} unread
+                        {unread > 0 ? (
+                          <span
+                            aria-label={`${unread} unread ${unread === 1 ? "message" : "messages"}`}
+                            className="tabular-price inline-flex h-5 min-w-[20px] shrink-0 items-center justify-center rounded-full bg-[#4E2A84] px-1.5 text-[11px] font-bold leading-none text-white"
+                          >
+                            {unread > 99 ? "99+" : unread}
                           </span>
                         ) : null}
                       </div>
@@ -1148,16 +1207,16 @@ export function MessagesClient({
         </ul>
       </aside>
 
-      {/* CENTER PANE: Active Chat + Optimistic Bubbles + Compact Composer */}
+      {/* RIGHT FLOATING CARD: Active Thread + Spacious Message Stream + Docked Composer */}
       <section
         aria-label="Active conversation"
-        className={`min-h-0 min-w-0 flex-col ${
+        className={`min-h-0 min-w-0 flex-col overflow-hidden bg-white lg:rounded-[20px] lg:border lg:border-[#E2E0EB] lg:shadow-[0_2px_10px_rgba(20,18,26,0.04)] ${
           mobileShowChat ? "flex" : "hidden lg:flex"
         }`}
       >
         {activeConversation ? (
           <>
-            <header className="flex shrink-0 items-center justify-between gap-2 border-b border-[#ECEAF3] px-4 py-3">
+            <header className="flex shrink-0 items-center justify-between gap-2 border-b border-[#ECEAF3] bg-white px-4 py-2.5">
               <div className="flex min-w-0 items-center gap-2.5">
                 <button
                   type="button"
@@ -1165,33 +1224,38 @@ export function MessagesClient({
                     if (draft) clearPreparedReference(draft.key);
                     setMobileShowChat(false);
                   }}
-                  aria-label="Back to conversations"
-                  className="grid size-11 shrink-0 place-items-center rounded-lg border border-[#E6E3EE] text-[#14121A] lg:hidden"
+                  aria-label="Back to chats"
+                  className="grid size-10 shrink-0 place-items-center rounded-xl border border-[#E2E0EB] text-[#14121A] hover:bg-[#F7F5FB] lg:hidden"
                 >
                   <ArrowLeft className="h-4 w-4" aria-hidden="true" />
                 </button>
 
-                {activeConversation.peer.logoUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={activeConversation.peer.logoUrl} alt="" className="size-9 shrink-0 rounded-lg object-cover" />
-                ) : <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-lg bg-[#4E2A84] text-xs font-bold text-white">
-                  {getInitials(activeConversation.peer.shopName || activeConversation.peer.displayName)}
-                </span>}
+                <MemberAvatar
+                  name={activeConversation.peer.displayName}
+                  src={activeConversation.peer.avatarUrl}
+                  className="size-9 text-xs"
+                />
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-bold text-[#14121A]">
+                  <p className="truncate text-[14.5px] font-bold leading-tight text-[#14121A]">
                     {activeConversation.peer.shopName ||
                       activeConversation.peer.displayName}
                   </p>
-                  <p className="flex items-center gap-2 text-[11px] text-[#6B6779]">
+                  <p className="mt-0.5 flex items-center gap-1.5 text-[11.5px] text-[#6B6779]">
                     <span>{activeConversation.peer.badge}</span>
                     <span aria-hidden="true">&middot;</span>
                     <span
-                      className={
+                      className={`inline-flex items-center gap-1 ${
                         realtimeStatus === "live"
-                          ? "font-semibold text-[#008285]"
+                          ? "font-semibold text-[#008386]"
                           : "text-[#6B6779]"
-                      }
+                      }`}
                     >
+                      {realtimeStatus === "live" ? (
+                        <span
+                          className="h-1.5 w-1.5 rounded-full bg-[#00A3A6]"
+                          aria-hidden="true"
+                        />
+                      ) : null}
                       {realtimeStatus === "live"
                         ? "Live"
                         : realtimeStatus === "connecting"
@@ -1202,17 +1266,29 @@ export function MessagesClient({
                 </div>
               </div>
 
+              {activeConversation.peer.shopName ||
+              activeConversation.peer.badge === "Verified UMS Student" ? (
+                <Link
+                  href={`/store/${encodeURIComponent(activeConversation.peer.id)}`}
+                  className="shrink-0 rounded-full px-3 py-1.5 text-[12.5px] font-semibold text-[#4E2A84] transition-colors hover:bg-[#EDE5F6]"
+                >
+                  View Store
+                </Link>
+              ) : null}
             </header>
 
-            {/* Scrollable Messages + Optimistic Pending/Failed Bubbles */}
-            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-3 py-4 sm:px-4">
+            {/* Spacious Scrollable Messages + Compact Date Pills */}
+            <div
+              style={CHAT_WALLPAPER_STYLE}
+              className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain bg-[#FAF9FC] px-3.5 py-3 sm:px-5"
+            >
               {hasOlder ? (
-                <div className="text-center">
+                <div className="pb-1 text-center">
                   <button
                     type="button"
                     disabled={isLoadingOlder}
                     onClick={handleLoadOlder}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-[#E6E3EE] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#4E2A84] transition hover:border-[#4E2A84] disabled:opacity-50"
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#E2E0EB] bg-white px-3.5 py-1 text-xs font-semibold text-[#4E2A84] shadow-[0_1px_4px_rgba(20,18,26,0.03)] transition hover:border-[#4E2A84] disabled:opacity-50"
                   >
                     {isLoadingOlder ? (
                       <Loader2
@@ -1227,163 +1303,216 @@ export function MessagesClient({
 
               {timelineEntries.length === 0 &&
               optimisticMessages.length === 0 ? (
-                <p className="py-10 text-center text-xs text-[#6B6779]">
-                  No messages yet. Say hello to start the conversation.
-                </p>
+                <div className="flex justify-center py-12">
+                  <p className="rounded-full border border-[#E6E3EE] bg-white/90 px-4 py-1.5 text-center text-xs text-[#6B6779] shadow-[0_1px_2px_rgba(20,18,26,0.03)]">
+                    No messages yet. Say hello to start the conversation.
+                  </p>
+                </div>
               ) : (
                 <>
-                  {timelineEntries.map((entry) => {
+                  {timelineEntries.map((entry, idx) => {
+                    const entryCreatedAt =
+                      entry.kind === "offer"
+                        ? entry.offer.createdAt
+                        : entry.message.createdAt;
+                    const prevEntry = idx > 0 ? timelineEntries[idx - 1] : null;
+                    const prevCreatedAt = prevEntry
+                      ? prevEntry.kind === "offer"
+                        ? prevEntry.offer.createdAt
+                        : prevEntry.message.createdAt
+                      : null;
+                    const dayLabel = formatDayPill(entryCreatedAt);
+                    const prevDayLabel = prevCreatedAt
+                      ? formatDayPill(prevCreatedAt)
+                      : null;
+                    const showDateDivider =
+                      Boolean(dayLabel) && dayLabel !== prevDayLabel;
+
+                    const dateDividerNode = showDateDivider ? (
+                      <div className="flex justify-center py-1.5">
+                        <span className="rounded-full border border-[#E6E3EE] bg-white px-3 py-0.5 text-[11px] font-semibold text-[#5B5668] shadow-[0_1px_2px_rgba(20,18,26,0.03)]">
+                          {dayLabel}
+                        </span>
+                      </div>
+                    ) : null;
+
                     if (entry.kind === "offer") {
                       const offer = entry.offer;
                       return (
-                        <OfferCard
-                          key={`offer-${offer.id}`}
-                          offer={offer}
-                          currentUserId={currentUserId}
-                          peerName={
-                            activeConversation.peer.shopName ||
-                            activeConversation.peer.displayName
-                          }
-                          listingTitle={
-                            offer.listingTitle ??
-                            (activeListing && activeListing.id === offer.listingId
-                              ? activeListing.title
-                              : activeConversation.linkedListingId === offer.listingId
-                                ? activeConversation.linkedListingTitle
-                                : null)
-                          }
-                          nowMs={nowMs}
-                          isBusy={Boolean(busyOfferIds[offer.id])}
-                          error={offerRowErrors[offer.id] ?? null}
-                          onAccept={(id) =>
-                            void runOfferAction(id, acceptOfferAction)
-                          }
-                          onDecline={(id) =>
-                            void runOfferAction(id, declineOfferAction)
-                          }
-                          onCancel={(id) =>
-                            void runOfferAction(id, cancelOfferAction)
-                          }
-                          onCounter={handleCounterOffer}
-                          onPay={async (id) => {
-                            setBusyOfferIds((prev) => ({ ...prev, [id]: true }));
-                            setOfferRowErrors((prev) => {
-                              const next = { ...prev };
-                              delete next[id];
-                              return next;
-                            });
-                            try {
-                              const res = await startOfferToyyibPayCheckoutAction(id);
-                              if (!res.ok || !res.billUrl) {
-                                setOfferRowErrors((prev) => ({
-                                  ...prev,
-                                  [id]:
-                                    res.error ||
-                                    "Could not open ToyyibPay bill right now.",
-                                }));
-                                return;
-                              }
-                              window.location.assign(res.billUrl);
-                            } catch {
-                              setOfferRowErrors((prev) => ({
+                        <div key={`offer-${offer.id}`}>
+                          {dateDividerNode}
+                          <OfferCard
+                            offer={offer}
+                            currentUserId={currentUserId}
+                            peerName={
+                              activeConversation.peer.shopName ||
+                              activeConversation.peer.displayName
+                            }
+                            listingTitle={
+                              offer.listingTitle ??
+                              (activeListing &&
+                              activeListing.id === offer.listingId
+                                ? activeListing.title
+                                : activeConversation.linkedListingId ===
+                                    offer.listingId
+                                  ? activeConversation.linkedListingTitle
+                                  : null)
+                            }
+                            nowMs={nowMs}
+                            isBusy={Boolean(busyOfferIds[offer.id])}
+                            error={offerRowErrors[offer.id] ?? null}
+                            onAccept={(id) =>
+                              void runOfferAction(id, acceptOfferAction)
+                            }
+                            onDecline={(id) =>
+                              void runOfferAction(id, declineOfferAction)
+                            }
+                            onCancel={(id) =>
+                              void runOfferAction(id, cancelOfferAction)
+                            }
+                            onCounter={handleCounterOffer}
+                            onPay={async (id) => {
+                              setBusyOfferIds((prev) => ({
                                 ...prev,
-                                [id]: "Network error while starting payment.",
+                                [id]: true,
                               }));
-                            } finally {
-                              setBusyOfferIds((prev) => {
+                              setOfferRowErrors((prev) => {
                                 const next = { ...prev };
                                 delete next[id];
                                 return next;
                               });
-                            }
-                          }}
-                        />
+                              try {
+                                const res =
+                                  await startOfferToyyibPayCheckoutAction(id);
+                                if (!res.ok || !res.billUrl) {
+                                  setOfferRowErrors((prev) => ({
+                                    ...prev,
+                                    [id]:
+                                      res.error ||
+                                      "Could not open ToyyibPay bill right now.",
+                                  }));
+                                  return;
+                                }
+                                window.location.assign(res.billUrl);
+                              } catch {
+                                setOfferRowErrors((prev) => ({
+                                  ...prev,
+                                  [id]: "Network error while starting payment.",
+                                }));
+                              } finally {
+                                setBusyOfferIds((prev) => {
+                                  const next = { ...prev };
+                                  delete next[id];
+                                  return next;
+                                });
+                              }
+                            }}
+                          />
+                        </div>
                       );
                     }
 
                     const msg = entry.message;
                     const isOwn = msg.senderId === currentUserId;
+                    const clockTime = formatClockTime(msg.createdAt);
                     return (
-                      <div
-                        key={msg.id}
-                        className={`flex flex-col ${
-                          isOwn ? "items-end" : "items-start"
-                        }`}
-                      >
+                      <div key={msg.id}>
+                        {dateDividerNode}
                         <div
-                          className={`min-w-0 max-w-[88%] rounded-2xl px-3 py-2 text-sm leading-relaxed sm:max-w-[min(75%,38rem)] ${
-                            isOwn
-                              ? "bg-[#4E2A84] text-white"
-                              : "border border-[#E6E3EE] bg-[#FAF9FC] text-[#14121A]"
+                          className={`flex flex-col ${
+                            isOwn ? "items-end" : "items-start"
                           }`}
                         >
-                          {msg.reference && <ChatReferenceCard reference={msg.reference} conversationId={msg.conversationId} now={nowMs} />}
-                          {msg.body ? (
-                            <p className={`whitespace-pre-wrap [overflow-wrap:anywhere] ${msg.reference ? "mt-2" : ""}`}>
-                              {msg.body}
-                            </p>
-                          ) : null}
+                          <div
+                            className={`min-w-0 max-w-[88%] rounded-[18px] px-3.5 py-2 text-[13.5px] leading-[1.45] sm:max-w-[min(75%,38rem)] ${
+                              isOwn
+                                ? "rounded-br-[6px] bg-[#4E2A84] text-white shadow-[0_1px_4px_rgba(78,42,132,0.18)]"
+                                : "rounded-bl-[6px] border border-[#E2E0EB] bg-white text-[#14121A] shadow-[0_1px_4px_rgba(20,18,26,0.03)]"
+                            }`}
+                          >
+                            {msg.reference && (
+                              <ChatReferenceCard
+                                reference={msg.reference}
+                                conversationId={msg.conversationId}
+                                now={nowMs}
+                              />
+                            )}
+                            {msg.body ? (
+                              <p
+                                className={`whitespace-pre-wrap [overflow-wrap:anywhere] ${
+                                  msg.reference ? "mt-2" : ""
+                                }`}
+                              >
+                                {msg.body}
+                              </p>
+                            ) : null}
 
-                          {msg.imagePaths.length > 0 ? (
-                            <div className="mt-2 space-y-2">
-                              {msg.imagePaths.map((path) => {
-                                const href = attachmentProxyUrl(
-                                  msg.conversationId,
-                                  path
-                                );
-                                if (isImagePath(path)) {
+                            {msg.imagePaths.length > 0 ? (
+                              <div className="mt-2 space-y-2">
+                                {msg.imagePaths.map((path) => {
+                                  const href = attachmentProxyUrl(
+                                    msg.conversationId,
+                                    path
+                                  );
+                                  if (isImagePath(path)) {
+                                    return (
+                                      <a
+                                        key={path}
+                                        href={href}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="block overflow-hidden rounded-xl border border-white/20"
+                                      >
+                                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                                        <img
+                                          src={href}
+                                          alt={getAttachmentName(path)}
+                                          className="max-h-56 w-auto rounded-xl object-cover"
+                                        />
+                                      </a>
+                                    );
+                                  }
                                   return (
                                     <a
                                       key={path}
                                       href={href}
                                       target="_blank"
                                       rel="noopener noreferrer"
-                                      className="block overflow-hidden rounded-xl border border-white/20"
+                                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold underline underline-offset-2 ${
+                                        isOwn
+                                          ? "border-white/30 text-white"
+                                          : "border-[#DCD9E6] bg-white text-[#4E2A84]"
+                                      }`}
                                     >
-                                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                                      <img
-                                        src={href}
-                                        alt={getAttachmentName(path)}
-                                        className="max-h-56 w-auto rounded-xl object-cover"
+                                      <FileText
+                                        className="h-3.5 w-3.5 shrink-0"
+                                        aria-hidden="true"
                                       />
+                                      <span className="max-w-[180px] truncate">
+                                        {getAttachmentName(path)}
+                                      </span>
                                     </a>
                                   );
-                                }
-                                return (
-                                  <a
-                                    key={path}
-                                    href={href}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold underline underline-offset-2 ${
-                                      isOwn
-                                        ? "border-white/30 text-white"
-                                        : "border-[#DCD9E6] bg-white text-[#4E2A84]"
-                                    }`}
-                                  >
-                                    <FileText
-                                      className="h-3.5 w-3.5 shrink-0"
-                                      aria-hidden="true"
-                                    />
-                                    <span className="max-w-[180px] truncate">
-                                      {getAttachmentName(path)}
-                                    </span>
-                                  </a>
-                                );
-                              })}
-                            </div>
-                          ) : null}
-                        </div>
+                                })}
+                              </div>
+                            ) : null}
 
-                        <span className="mt-1 flex items-center gap-1 px-1 text-[11px] text-[#6B6779]">
-                          <span>{formatMessageTime(msg.createdAt)}</span>
-                          {isOwn ? (
-                            <Check
-                              className="h-3 w-3 text-[#008285]"
-                              aria-label="Sent"
-                            />
-                          ) : null}
-                        </span>
+                            {/* Inline compact timestamp inside bubble to maximize visible messages */}
+                            <span
+                              className={`mt-1 flex items-center justify-end gap-1 text-[10.5px] leading-none ${
+                                isOwn ? "text-white/75" : "text-[#7A7588]"
+                              }`}
+                            >
+                              <span>{clockTime}</span>
+                              {isOwn ? (
+                                <Check
+                                  className="h-3 w-3 text-[#8BE8E5]"
+                                  aria-label="Sent"
+                                />
+                              ) : null}
+                            </span>
+                          </div>
+                        </div>
                       </div>
                     );
                   })}
@@ -1687,7 +1816,7 @@ export function MessagesClient({
                       onClick={() => fileInputRef.current?.click()}
                       aria-label="Attach image or file"
                       title="Attach image or PDF (max 5 MB)"
-                      className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-[#DCD9E6] bg-white text-[#4A4656] transition hover:border-[#4E2A84] hover:text-[#4E2A84] disabled:opacity-40"
+                      className="bu-press flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-full border border-[#E2E0EB] bg-white text-[#4A4656] transition-colors hover:border-[#4E2A84]/50 hover:bg-[#F7F5FB] hover:text-[#4E2A84] disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       <Paperclip className="h-4 w-4" aria-hidden="true" />
                     </button>
@@ -1703,7 +1832,7 @@ export function MessagesClient({
                       onChange={(e) => setDraftBody(e.target.value)}
                       maxLength={2000}
                       placeholder="Write a message..."
-                      className="h-11 min-w-0 flex-1 rounded-xl border border-[#DCD9E6] bg-[#FAF9FC] px-3 text-base sm:text-sm text-[#14121A] placeholder:text-[#6B6779] focus:border-[#4E2A84] focus:bg-white focus:outline-none"
+                      className="h-10 min-w-0 flex-1 rounded-full border border-transparent bg-[#F0EEF3] px-4 text-base text-[#14121A] placeholder:text-[#767185] transition-colors focus:border-[#4E2A84]/45 focus:bg-white focus:outline-none sm:text-[13.5px]"
                     />
 
                     <button
@@ -1712,7 +1841,7 @@ export function MessagesClient({
                         sending || (!draft && !draftBody.trim() && selectedFiles.length === 0)
                       }
                       aria-label="Send message"
-                      className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl bg-[#4E2A84] px-3.5 text-xs font-bold text-white transition hover:bg-[#3F216B] disabled:cursor-not-allowed disabled:bg-[#C9C4D6]"
+                      className="bu-press inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-[#4E2A84] px-4 text-[13px] font-semibold text-white shadow-[0_2px_8px_rgba(78,42,132,0.22)] transition-colors hover:bg-[#381C63] disabled:cursor-not-allowed disabled:bg-[#C9C4D6] disabled:shadow-none"
                     >
                       <Send className="h-3.5 w-3.5" aria-hidden="true" />
                       <span className="hidden sm:inline">Send</span>
@@ -1723,8 +1852,13 @@ export function MessagesClient({
             </div>
           </>
         ) : (
-          <div className="flex flex-1 items-center justify-center p-6 text-sm text-[#6B6779]">
-            Select a conversation to view messages.
+          <div
+            style={CHAT_WALLPAPER_STYLE}
+            className="flex flex-1 items-center justify-center bg-[#FAF9FC] p-6"
+          >
+            <p className="rounded-full border border-[#E6E3EE] bg-white/90 px-4 py-2 text-sm text-[#6B6779] shadow-[0_1px_2px_rgba(20,18,26,0.03)]">
+              Select a conversation to view messages.
+            </p>
           </div>
         )}
       </section>

@@ -74,7 +74,7 @@ export default async function ServicesPage() {
     const sellerIds = Array.from(new Set(rows.map((r) => r.seller_id)));
     const [{ data: profs }, metricsMap] = await Promise.all([
       sellerIds.length
-        ? service.from("profiles").select("id,display_name,full_name,faculty").in("id", sellerIds)
+        ? service.from("public_profiles").select("id,display_name,faculty").in("id", sellerIds)
         : Promise.resolve({ data: [] }),
       rows.length > 0
         ? loadListingRatingAndSoldMap(
@@ -88,12 +88,11 @@ export default async function ServicesPage() {
       ((profs ?? []) as Array<{
         id: string;
         display_name: string | null;
-        full_name: string | null;
         faculty: string | null;
       }>).map((p) => [
         p.id,
         {
-          name: p.display_name || p.full_name || "UMS Student Provider",
+          name: p.display_name?.trim() || "UMS Student Provider",
           faculty: p.faculty ?? null,
         },
       ])

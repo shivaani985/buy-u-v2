@@ -10,6 +10,7 @@ export function isBuyerOrderBlocked(order: BuyerOrderView) {
 
 export function getUnreviewedItems(order: BuyerOrderView) {
   if (order.status !== "completed" || !order.paymentVerified || isBuyerOrderBlocked(order)) return [];
+  if (order.completionMethod === "admin_resolve" && !order.adminFulfilmentVerifiedAt) return [];
   if (order.refund?.refundType === "full_refund" && order.refund.status === "succeeded") return [];
   const reviewed = new Set(order.reviews.map((review) => review.listingId));
   return order.items.filter((item) => {

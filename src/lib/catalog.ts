@@ -40,9 +40,13 @@ interface RawListingRow {
   price_sen: number | null;
   quantity: number | null;
   reserved_quantity: number | null;
+  has_variants: boolean | null;
+  service_mode: string | null;
   collection_area_id: string | null;
   is_food: boolean | null;
   availability_mode: "ready" | "pre_order";
+  packaged_food_acknowledged?: boolean | null;
+  food_event_closed_at?: string | null;
   preorder_close_at: string | null;
   pickup_window_start: string | null;
   pickup_window_end: string | null;
@@ -89,7 +93,7 @@ function formatRoleBadge(role: string | null | undefined): string {
   return "Campus Member";
 }
 
-function filterListings(
+export function filterListings(
   listings: Listing[],
   filters: MarketplaceFilters = {}
 ): Listing[] {
@@ -97,6 +101,13 @@ function filterListings(
   const category = filters.category?.trim().toLowerCase() ?? "";
   const type = filters.type && filters.type !== "all" ? filters.type : null;
   const condition = filters.condition?.trim().toLowerCase() ?? "";
+  const availability = filters.availability ?? "";
+  const collectionArea = filters.collectionArea?.trim().toLowerCase() ?? "";
+  const serviceMode = filters.serviceMode?.trim().toLowerCase() ?? "";
+  const minRating =
+    typeof filters.minRating === "number" && Number.isFinite(filters.minRating) && filters.minRating > 0
+      ? filters.minRating
+      : null;
   const minSen =
     typeof filters.minPrice === "number" && Number.isFinite(filters.minPrice) && filters.minPrice >= 0
       ? Math.round(filters.minPrice * 100)
@@ -107,6 +118,9 @@ function filterListings(
       : null;
 
   const filtered = listings.filter((item) => {
+    if (filters.excludeFree && item.listingType === "free") {
+      return false;
+    }
     if (category && item.categoryId.toLowerCase() !== category) {
       return false;
     }
@@ -124,6 +138,24 @@ function filterListings(
       if (!itemCond.includes(condition)) {
         return false;
       }
+    }
+    if (availability === "pre_order") {
+      if (item.foodSchedule?.mode !== "pre_order") return false;
+    } else if (availability === "in_stock") {
+      if (item.foodSchedule?.mode === "pre_order" || item.availableStock === 0) {
+        return false;
+      }
+    }
+    if (collectionArea) {
+      const areaIdMatch = (item.collectionAreaId ?? "").toLowerCase() === collectionArea;
+      const areaNameMatch = item.campusArea.toLowerCase() === collectionArea;
+      if (!areaIdMatch && !areaNameMatch) return false;
+    }
+    if (serviceMode && (item.serviceMode ?? "").toLowerCase() !== serviceMode) {
+      return false;
+    }
+    if (minRating !== null) {
+      if (item.rating == null || item.rating < minRating) return false;
     }
     if (filters.inStock && item.availableStock === 0) {
       return false;
@@ -281,6 +313,7 @@ export async function getCategories(options?: {
 export async function getListings(
   filters: MarketplaceFilters = {},
   freeNoticeId?: string,
+  listingIds?: string[],
 ): Promise<CatalogResult<Listing[]>> {
   const env = getPublicSupabaseEnv();
 
@@ -321,20 +354,22 @@ export async function getListings(
       .eq("status", "active").gt("expires_at", new Date(freeSnapshotAt).toISOString()).not("pickup_location", "is", null)
       .order("id");
     if (freeNoticeId && isValidUuid(freeNoticeId)) freeQuery = freeQuery.eq("id", freeNoticeId);
+    let listingsQuery = supabase
+      .from("listings")
+      .select(
+        "id, seller_id, kind, title, description, category_id, condition, price_sen, quantity, reserved_quantity, has_variants, service_mode, collection_area_id, is_food, availability_mode, packaged_food_acknowledged, food_event_closed_at, preorder_close_at, pickup_window_start, pickup_window_end, image_paths, status, published_at, created_at"
+      )
+      .eq("status", "published")
+      .or(`is_food.eq.false,and(is_food.eq.true,availability_mode.eq.ready,packaged_food_acknowledged.eq.true),and(is_food.eq.true,availability_mode.eq.pre_order,food_event_closed_at.is.null,preorder_close_at.gt.${new Date().toISOString()},pickup_window_start.not.is.null,pickup_window_end.not.is.null)`)
+      .order("published_at", { ascending: false, nullsFirst: false })
+      .limit(50);
+    if (listingIds) listingsQuery = listingsQuery.in("id", listingIds);
     const [listingsRes, categoriesRes, areasRes, freeRes] =
       await Promise.all([
-        supabase
-          .from("listings")
-          .select(
-            "id, seller_id, kind, title, description, category_id, condition, price_sen, quantity, reserved_quantity, collection_area_id, is_food, availability_mode, preorder_close_at, pickup_window_start, pickup_window_end, image_paths, status, published_at, created_at"
-          )
-          .eq("status", "published")
-          .or(`is_food.eq.false,and(is_food.eq.true,availability_mode.eq.ready,packaged_food_acknowledged.eq.true),and(is_food.eq.true,availability_mode.eq.pre_order,food_event_closed_at.is.null,preorder_close_at.gt.${new Date().toISOString()},pickup_window_start.not.is.null,pickup_window_end.not.is.null)`)
-          .order("published_at", { ascending: false, nullsFirst: false })
-          .limit(50),
+        listingsQuery,
         supabase.from("categories").select("id, name").eq("active", true),
         supabase.from("collection_areas").select("id, name").eq("active", true),
-        readOrderPages((start, end) => freeQuery.range(start, end)),
+        listingIds ? Promise.resolve({ data: [], error: null }) : readOrderPages((start, end) => freeQuery.range(start, end)),
       ]);
 
     if (listingsRes.error) {
@@ -376,8 +411,11 @@ export async function getListings(
 
     const profileMap = new Map<string, RawPublicProfileRow>();
     const serviceClient = getServerServiceClient();
+    const variantListingIds = listingRows
+      .filter((r) => Boolean(r.has_variants))
+      .map((r) => r.id);
 
-    const [profilesRes, metricsMap] = await Promise.all([
+    const [profilesRes, metricsMap, variantsRes] = await Promise.all([
       memberIds.length > 0
         ? supabase
             .from("public_profiles")
@@ -390,7 +428,46 @@ export async function getListings(
             listingRows.map((r) => ({ listingId: r.id, sellerId: r.seller_id }))
           )
         : Promise.resolve(new Map()),
+      variantListingIds.length > 0
+        ? supabase
+            .from("listing_variants")
+            .select("listing_id, price_sen, quantity, reserved_quantity, active")
+            .in("listing_id", variantListingIds)
+            .eq("active", true)
+        : Promise.resolve({ data: [], error: null }),
     ]);
+
+    const variantStatsMap = new Map<
+      string,
+      { minPriceSen: number; maxPriceSen: number; activeStock: number }
+    >();
+    if (!variantsRes.error && variantsRes.data) {
+      for (const v of variantsRes.data as Array<{
+        listing_id: string;
+        price_sen: number;
+        quantity: number;
+        reserved_quantity: number;
+        active: boolean;
+      }>) {
+        const avail = Math.max(
+          0,
+          Number(v.quantity ?? 0) - Number(v.reserved_quantity ?? 0)
+        );
+        const price = Number(v.price_sen ?? 0);
+        const prev = variantStatsMap.get(v.listing_id);
+        if (!prev) {
+          variantStatsMap.set(v.listing_id, {
+            minPriceSen: price,
+            maxPriceSen: price,
+            activeStock: avail,
+          });
+        } else {
+          prev.minPriceSen = Math.min(prev.minPriceSen, price);
+          prev.maxPriceSen = Math.max(prev.maxPriceSen, price);
+          prev.activeStock += avail;
+        }
+      }
+    }
 
     if (!profilesRes.error && profilesRes.data) {
       for (const p of profilesRes.data as RawPublicProfileRow[]) {
@@ -409,20 +486,42 @@ export async function getListings(
       const qty = typeof row.quantity === "number" ? row.quantity : null;
       const reserved =
         typeof row.reserved_quantity === "number" ? row.reserved_quantity : 0;
+      const vStat = row.has_variants ? variantStatsMap.get(row.id) : undefined;
       const availableStock =
-        listingType === "service" || qty === null
+        listingType === "service"
           ? null
-          : Math.max(0, qty - reserved);
+          : row.has_variants
+            ? (vStat ? vStat.activeStock : 0)
+            : qty === null
+              ? null
+              : Math.max(0, qty - reserved);
+
+      const basePriceSen = typeof row.price_sen === "number" ? row.price_sen : 0;
+      const priceSen = vStat ? vStat.minPriceSen : basePriceSen;
+      const hasPriceRange = Boolean(
+        vStat && vStat.maxPriceSen > vStat.minPriceSen
+      );
 
       return {
         id: row.id,
         slug: row.id,
         title: row.title,
         description: row.description ?? "",
-        priceSen: typeof row.price_sen === "number" ? row.price_sen : 0,
+        priceSen,
+        hasPriceRange,
         listingType,
-        ...(row.is_food ? { foodSchedule: { mode: row.availability_mode, cutoff: row.preorder_close_at,
-          start: row.pickup_window_start, end: row.pickup_window_end } } : {}),
+        ...(row.is_food
+          ? {
+              foodSchedule: {
+                mode: row.availability_mode,
+                cutoff: row.preorder_close_at,
+                start: row.pickup_window_start,
+                end: row.pickup_window_end,
+                closedAt: row.food_event_closed_at ?? null,
+                packagedAcknowledged: row.packaged_food_acknowledged ?? null,
+              },
+            }
+          : {}),
         categoryId: row.category_id ?? "other-goods",
         categoryName:
           (row.category_id && categoryMap.get(row.category_id)) ||
@@ -435,6 +534,10 @@ export async function getListings(
         imageUrl: resolvedUrls[0] ?? null,
         imageUrls: resolvedUrls,
         imageAlt: row.title,
+        sellerId: row.seller_id,
+        hasVariants: Boolean(row.has_variants),
+        collectionAreaId: row.collection_area_id,
+        serviceMode: row.service_mode ?? null,
         sellerDisplayName: seller?.display_name || "UMS Campus Member",
         sellerBadge: formatRoleBadge(seller?.university_role),
         sellerFaculty: seller?.faculty ?? null,
@@ -519,4 +622,41 @@ export async function getListingById(
     source: result.source,
     notice: result.notice,
   };
+}
+
+export interface CollectionAreaRef {
+  id: string;
+  name: string;
+}
+
+export async function getCollectionAreas(options?: {
+  useDemo?: boolean;
+}): Promise<CollectionAreaRef[]> {
+  const useDemo = Boolean(options?.useDemo);
+  const env = getPublicSupabaseEnv();
+
+  if (useDemo || !env) {
+    const names = Array.from(
+      new Set(DEMO_LISTINGS.map((item) => item.campusArea).filter(Boolean))
+    );
+    return names.map((name) => ({ id: name, name }));
+  }
+
+  const gate = await checkMemberCatalogAccess();
+  if (!gate.allowed) return [];
+
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) return [];
+
+  const { data, error } = await supabase
+    .from("collection_areas")
+    .select("id, name")
+    .eq("active", true)
+    .order("name", { ascending: true });
+
+  if (error || !data) return [];
+  return (data as Array<{ id: string; name: string }>).map((row) => ({
+    id: row.id,
+    name: row.name,
+  }));
 }

@@ -4,11 +4,13 @@ import {
   buildPrivateDisputeEvidenceUrl,
   DISPUTE_EVIDENCE_BUCKET,
   isDisputeEvidencePathAuthorized,
+  isDisputeEvidencePathOwned,
   isValidUuid,
   validateDisputeEvidenceFileMeta,
 } from "@/lib/disputes/validation";
 import { getSessionSummary } from "@/lib/supabase/server";
 import { getServerServiceClient } from "@/lib/supabase/service";
+import { detectServiceAttachmentMagicMime } from "@/lib/orders/service-attachments";
 
 /**
  * Participant-only private dispute evidence upload (`POST`) and
@@ -75,10 +77,19 @@ export async function POST(request: NextRequest) {
   }
 
   // Enforce server-side per-participant file count limit (max 5 per order)
-  const { data: existingFiles } = await service.storage
+  const buffer = Buffer.from(await file.arrayBuffer());
+  const detectedMime = detectServiceAttachmentMagicMime(buffer);
+  if (!detectedMime || detectedMime !== file.type.toLowerCase()) {
+    return NextResponse.json({ error: "The file content must match a JPG, PNG, or WebP image." }, { status: 400 });
+  }
+
+  const { data: existingFiles, error: quotaError } = await service.storage
     .from(DISPUTE_EVIDENCE_BUCKET)
     .list(`${userId}/${orderId}`, { limit: 10 });
-  if ((existingFiles?.length ?? 0) >= 5) {
+  if (quotaError || !existingFiles) {
+    return NextResponse.json({ error: "Could not verify the evidence upload limit. Please try again." }, { status: 503 });
+  }
+  if (existingFiles.length >= 5) {
     return NextResponse.json(
       { error: "Maximum 5 supporting evidence images per order reached." },
       { status: 400 }
@@ -87,12 +98,11 @@ export async function POST(request: NextRequest) {
 
   const fileName = `${Date.now()}-${crypto.randomBytes(6).toString("hex")}.${check.ext}`;
   const storagePath = `${userId}/${orderId}/${fileName}`;
-  const buffer = Buffer.from(await file.arrayBuffer());
 
   const { error: uploadErr } = await service.storage
     .from(DISPUTE_EVIDENCE_BUCKET)
     .upload(storagePath, buffer, {
-      contentType: file.type,
+      contentType: detectedMime,
       upsert: false,
     });
 
@@ -166,6 +176,16 @@ export async function GET(request: NextRequest) {
       { error: "Invalid or unauthorized evidence path." },
       { status: 400 }
     );
+  }
+
+  if (!isActiveParticipant || !isDisputeEvidencePathOwned(path, userId, orderId)) {
+    const matches = await Promise.all(["evidence_paths", "seller_evidence_paths", "buyer_evidence_paths"].map((column) =>
+      service.from("order_disputes").select("id").eq("order_id", orderId).contains(column, [path]).limit(1)
+    ));
+    if (!matches.some(({ data, error }) => !error && data?.length)) {
+      const unavailable = matches.some(({ error }) => error);
+      return NextResponse.json({ error: "Evidence image could not be accessed." }, { status: unavailable ? 503 : 404 });
+    }
   }
 
   const { data: signedData, error: signErr } = await service.storage

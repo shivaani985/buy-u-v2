@@ -334,7 +334,7 @@ export async function getCartPageData(
       storefrontName ||
       (rawListing ? "UMSKAL Student" : "Unavailable Seller");
     const sellerBadge = !rawListing
-      ? "Listing Removed"
+      ? "Listing Unavailable"
       : profile?.university_role === "staff"
         ? "Verified UMS Staff"
         : "Verified UMS Student";

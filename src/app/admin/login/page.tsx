@@ -3,8 +3,8 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { LogOut } from "lucide-react";
 import { signOutAction } from "@/app/auth/actions";
-import { AdminLoginForm } from "@/components/auth/AdminLoginForm";
-import { AuthFormShell } from "@/components/auth/AuthFormShell";
+import { AuthLayout } from "@/components/auth/AuthLayout";
+import { LoginForm } from "@/components/auth/LoginForm";
 import { getSessionSummary } from "@/lib/supabase/server";
 
 export const metadata: Metadata = {
@@ -19,17 +19,18 @@ export default async function AdminLoginPage() {
   }
 
   return (
-    <AuthFormShell
-      title="Buy-U"
+    <AuthLayout
+      title="Sign in to"
       accentWord="Admin Portal"
-      subtitle="Restricted to backend-verified Buy-U administrators listed in admin_users. Regular UMS student and staff accounts cannot access this area."
-      accentColor="purple"
+      showBrandLockup={false}
+      signInMode="admin"
+      subtitle="Use your authorized Buy-U administrator account to access the Admin Portal."
     >
       {session.isAuthenticated ? (
         <div className="space-y-4">
           <div
             role="status"
-            className="border border-[#4E2A84] bg-[#F8F4FC] p-4 text-sm text-[#14121A]"
+            className="rounded-xl border border-[#E2E0EB] bg-[#F8F4FC] p-4 text-sm text-[#14121A]"
           >
             <p className="font-bold text-[#4E2A84]">
               Signed in as regular UMS member ({session.email})
@@ -43,13 +44,13 @@ export default async function AdminLoginPage() {
           <div className="flex flex-wrap gap-3">
             <Link
               href="/marketplace"
-              className="bg-[#4E2A84] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#381C63] press-feedback"
+              className="inline-flex min-h-11 items-center rounded-xl bg-[#4E2A84] px-4 text-sm font-bold text-white hover:bg-[#381C63]"
             >
               Return to Marketplace
             </Link>
             <Link
               href="/account"
-              className="border-2 border-[#14121A] bg-white px-4 py-2.5 text-sm font-bold text-[#14121A] hover:bg-[#F7F7F5]"
+              className="inline-flex min-h-11 items-center rounded-xl border border-[#D5D0E0] bg-white px-4 text-sm font-bold text-[#4E2A84] hover:bg-[#F8F4FC]"
             >
               Go to Account
             </Link>
@@ -62,7 +63,7 @@ export default async function AdminLoginPage() {
             <form action={signOutAction}>
               <button
                 type="submit"
-                className="inline-flex items-center gap-2 border border-[#14121A] bg-white px-3.5 py-2 text-xs font-bold text-[#14121A] hover:bg-[#14121A] hover:text-white"
+                className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[#D5D0E0] bg-white px-3.5 text-xs font-bold text-[#4E2A84] hover:bg-[#F8F4FC]"
               >
                 <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Sign out current member session</span>
@@ -71,8 +72,8 @@ export default async function AdminLoginPage() {
           </div>
         </div>
       ) : (
-        <AdminLoginForm />
+        <LoginForm mode="admin" />
       )}
-    </AuthFormShell>
+    </AuthLayout>
   );
 }

@@ -9,26 +9,61 @@
   --color-brand-blue-dark: #14538a;
   --color-surface-paper: #f7f7f9;
   --color-surface-card: #ffffff;
+  --color-surface-muted: #f0eef3;
+  --color-surface-purple: #ede5f6;
+  --color-surface-teal: #ddf5f2;
+  --color-surface-blue: #e4f0fc;
   --color-ink-primary: #14121a;
   --color-ink-secondary: #4a4656;
   --color-border-crisp: #e2e0eb;
 
-  --font-sans: var(--font-plus-jakarta), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
   --font-display: var(--font-fraunces), Georgia, serif;
 }
 
 :root {
   color-scheme: light;
+  --bu-purple: #4e2a84;
+  --bu-purple-dark: #381c63;
+  --bu-teal: #00a3a6;
+  --bu-teal-dark: #008386;
+  --bu-blue: #1d70b8;
+  --bu-blue-dark: #14538a;
+  --bu-paper: #f7f7f9;
+  --bu-card: #ffffff;
+  --bu-ink: #14121a;
+  --bu-ink-secondary: #4a4656;
+  --bu-border: #e2e0eb;
+  --bu-muted: #f0eef3;
+  --bu-purple-soft: #ede5f6;
+  --bu-teal-soft: #ddf5f2;
+  --bu-blue-soft: #e4f0fc;
+  --bu-success: #027a48;
+  --bu-success-soft: #ecfdf3;
+  --bu-warning: #b54708;
+  --bu-warning-soft: #fef3e6;
+  --bu-danger: #b42318;
+  --bu-danger-soft: #fef2f2;
+  --bu-radius-card: 20px;
+  --bu-radius-image: 16px;
+  --bu-radius-control: 12px;
+  --bu-radius-dashboard: 12px;
+  --bu-shadow-card: 0 2px 8px rgba(20, 18, 26, 0.04);
+  --bu-shadow-raised: 0 8px 24px rgba(20, 18, 26, 0.06);
+  /* Emil Kowalski custom easing curves */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 html {
-  background-color: #ffffff;
+  background-color: #f7f7f9;
   color: #14121a;
   scroll-behavior: smooth;
 }
 
 body {
-  background-color: #ffffff;
+  background-color: #f7f7f9;
   color: #14121a;
   font-family: var(--font-sans);
   overflow-x: clip;
@@ -273,6 +308,169 @@ body {
   .anim-modal-sheet {
     animation: bori-modal-desktop-in 200ms cubic-bezier(0.23, 1, 0.32, 1) both;
   }
+}
+
+.bu-press {
+  transition:
+    transform 150ms var(--ease-out),
+    background-color 150ms var(--ease-out),
+    border-color 150ms var(--ease-out),
+    color 150ms var(--ease-out),
+    box-shadow 180ms var(--ease-out);
+}
+
+.bu-press:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.bu-card {
+  border-radius: var(--bu-radius-card);
+  background-color: var(--bu-card);
+  box-shadow: var(--bu-shadow-card);
+  transition:
+    transform 200ms var(--ease-out),
+    box-shadow 200ms var(--ease-out);
+}
+
+.bu-marketplace-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (min-width: 640px) {
+  .bu-marketplace-grid {
+    gap: 14px;
+  }
+}
+
+@media (min-width: 768px) {
+  .bu-marketplace-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1200px) {
+  .bu-marketplace-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1360px) {
+  .bu-marketplace-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .bu-card:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--bu-shadow-raised);
+  }
+}
+
+.bu-accordion {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 200ms var(--ease-out),
+    opacity 180ms var(--ease-out);
+}
+
+.bu-accordion[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.bu-accordion > div {
+  overflow: hidden;
+}
+
+@keyframes bu-popover-enter {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(-3px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.bu-popover-in {
+  animation: bu-popover-enter 160ms var(--ease-out) both;
+}
+
+@keyframes bu-drawer-enter {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+.bu-drawer-in {
+  animation: bu-drawer-enter 240ms var(--ease-drawer) both;
+}
+
+@keyframes bu-check-pop {
+  0% {
+    opacity: 0.7;
+    transform: scale(0.86);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.bu-check-pop {
+  animation: bu-check-pop 180ms var(--ease-out) both;
+}
+
+/* Dual-thumb price range input styling (matches Soft Contemporary Commerce) */
+.bu-range-input {
+  -webkit-appearance: none;
+  appearance: none;
+  pointer-events: none;
+  background: transparent;
+}
+
+.bu-range-input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  pointer-events: auto;
+  height: 16px;
+  width: 16px;
+  border-radius: 9999px;
+  border: 2px solid #4e2a84;
+  background: #ffffff;
+  box-shadow: 0 1px 4px rgba(20, 18, 26, 0.16);
+  cursor: pointer;
+  transition: transform 140ms var(--ease-out), box-shadow 140ms var(--ease-out);
+}
+
+.bu-range-input::-webkit-slider-thumb:hover {
+  transform: scale(1.1);
+  box-shadow: 0 2px 6px rgba(78, 42, 132, 0.28);
+}
+
+.bu-range-input::-webkit-slider-thumb:active {
+  transform: scale(0.96);
+}
+
+.bu-range-input::-moz-range-thumb {
+  pointer-events: auto;
+  height: 16px;
+  width: 16px;
+  border-radius: 9999px;
+  border: 2px solid #4e2a84;
+  background: #ffffff;
+  box-shadow: 0 1px 4px rgba(20, 18, 26, 0.16);
+  cursor: pointer;
+  transition: transform 140ms var(--ease-out), box-shadow 140ms var(--ease-out);
 }
 
 @media (prefers-reduced-motion: reduce) {

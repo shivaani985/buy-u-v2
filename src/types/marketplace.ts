@@ -29,6 +29,8 @@ export interface Listing {
     cutoff: string | null;
     start: string | null;
     end: string | null;
+    closedAt?: string | null;
+    packagedAcknowledged?: boolean | null;
   };
   id: string;
   slug: string;
@@ -36,6 +38,7 @@ export interface Listing {
   description: string;
   /** Always stored in integer sen (e.g. 1500 = RM 15.00). 0 for free items. */
   priceSen: number;
+  hasPriceRange?: boolean;
   listingType: ListingType;
   categoryId: string;
   categoryName: string;
@@ -45,6 +48,10 @@ export interface Listing {
   imageUrl: string | null;
   imageUrls: string[];
   imageAlt: string;
+  sellerId?: string;
+  hasVariants?: boolean;
+  collectionAreaId?: string | null;
+  serviceMode?: string | null;
   sellerDisplayName: string;
   sellerBadge: string;
   sellerFaculty: string | null;
@@ -66,7 +73,12 @@ export interface MarketplaceFilters {
   minPrice?: number;
   maxPrice?: number;
   condition?: string;
+  availability?: "in_stock" | "pre_order" | "";
+  collectionArea?: string;
+  minRating?: number;
+  serviceMode?: string;
   inStock?: boolean;
+  excludeFree?: boolean;
   sort?: MarketplaceSort;
   useDemo?: boolean;
 }

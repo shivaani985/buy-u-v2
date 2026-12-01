@@ -1,30 +1,36 @@
 "use server";
 
-import crypto from "node:crypto";
 import { revalidatePath } from "next/cache";
-import { evaluateBuyerEligibility } from "@/lib/buyer/validation";
 import { isValidUuid } from "@/lib/disputes/validation";
+import type { ConfirmedAdminRefund } from "@/lib/financials/admin-data";
 import {
-  encryptBankAccountNumber,
   validateBankAccountInput,
   type BankAccountFormInput,
 } from "@/lib/financials/bank";
-import { MIN_WITHDRAWAL_SEN } from "@/lib/financials/policy";
+import { encryptBankAccountNumber } from "@/lib/financials/bank-encryption";
 import {
   getBankPayoutProvider,
   getRefundExecutionProvider,
 } from "@/lib/financials/providers";
-import { evaluateSellerEligibility } from "@/lib/seller/validation";
 import {
-  createSupabaseServerClient,
-  getSessionSummary,
-} from "@/lib/supabase/server";
+  executeSellerWithdrawalFlow,
+  type ActiveBankAccountRow,
+  type ClaimWithdrawalRow,
+  type PersistedPayoutRequestRow,
+  type WithdrawalActionResult,
+  type WithdrawalActionStatus,
+  type WithdrawalPersistenceAdapter,
+} from "@/lib/financials/withdrawal-service";
+import { evaluateSellerEligibility } from "@/lib/seller/validation";
+import { getSessionSummary } from "@/lib/supabase/server";
 import { getServerServiceClient } from "@/lib/supabase/service";
 
 export interface ActionFeedback {
   ok: boolean;
   message: string;
   reference?: string;
+  status?: WithdrawalActionStatus;
+  requiresDestinationRefresh?: boolean;
 }
 
 // -----------------------------------------------------------------------------
@@ -120,6 +126,7 @@ export async function deactivateSellerBankAccountAction(): Promise<ActionFeedbac
 
   revalidatePath("/seller/bank");
   revalidatePath("/seller/withdrawals");
+  revalidatePath("/seller");
   return { ok: true, message: "Payout bank account deactivated." };
 }
 
@@ -129,6 +136,7 @@ export async function deactivateSellerBankAccountAction(): Promise<ActionFeedbac
 export async function requestSellerWithdrawalAction(input: {
   amountSen: number;
   idempotencyKey?: string;
+  expectedBankSummary?: string;
 }): Promise<ActionFeedback> {
   const session = await getSessionSummary();
   const eligibility = evaluateSellerEligibility(session);
@@ -143,325 +151,130 @@ export async function requestSellerWithdrawalAction(input: {
     return { ok: false, message: "Seller account not found." };
   }
 
-  const amountSen = Math.round(Number(input.amountSen ?? 0));
-  if (!Number.isSafeInteger(amountSen) || amountSen < MIN_WITHDRAWAL_SEN) {
-    return {
-      ok: false,
-      message: `Minimum withdrawal is RM ${(MIN_WITHDRAWAL_SEN / 100).toFixed(2)}.`,
-    };
-  }
-
   const service = getServerServiceClient();
   if (!service) {
     return { ok: false, message: "Database service unavailable." };
   }
 
-  const idempotencyKey =
-    input.idempotencyKey?.trim() && input.idempotencyKey.trim().length >= 8
-      ? input.idempotencyKey.trim()
-      : `wdr-${sellerId}-${Date.now()}-${crypto.randomBytes(4).toString("hex")}`;
-
-  const { data: claimRows, error: claimErr } = await service.rpc(
-    "create_seller_withdrawal_atomic",
-    {
-      p_seller_id: sellerId,
-      p_amount_sen: amountSen,
-      p_idempotency_key: idempotencyKey,
-    }
-  );
-
-  if (claimErr) {
-    const msg = claimErr.message;
-    if (msg.includes("NO_ACTIVE_BANK_ACCOUNT")) {
+  const adapter: WithdrawalPersistenceAdapter = {
+    async findExistingByIdempotencyKey(sid, key) {
+      const { data, error } = await service
+        .from("payout_requests")
+        .select(
+          "id,withdrawal_code,amount_sen,masked_bank_summary,status,transfer_ref,failure_reason,reconciliation_reason,completed_at"
+        )
+        .eq("seller_id", sid)
+        .eq("idempotency_key", key)
+        .maybeSingle();
       return {
-        ok: false,
-        message: "Register a valid Malaysian payout bank account before withdrawing.",
+        data: (data as PersistedPayoutRequestRow | null) ?? null,
+        error: error ? { message: error.message } : null,
       };
-    }
-    if (msg.includes("INSUFFICIENT_AVAILABLE_BALANCE")) {
+    },
+    async getActiveValidatedBank(sid) {
+      const { data, error } = await service
+        .from("seller_payout_accounts")
+        .select(
+          "bank_name,account_holder_name,account_number_masked,validation_status,is_active,account_number_encrypted"
+        )
+        .eq("seller_id", sid)
+        .maybeSingle();
       return {
-        ok: false,
-        message:
-          "Requested amount exceeds your available balance (completed orders must pass the 72-hour buyer protection period).",
+        data: (data as ActiveBankAccountRow | null) ?? null,
+        error: error ? { message: error.message } : null,
       };
-    }
-    if (msg.includes("BELOW_MINIMUM_WITHDRAWAL")) {
-      return { ok: false, message: "Minimum withdrawal is RM 2.00." };
-    }
-    return {
-      ok: false,
-      message: "Could not reserve withdrawal balance right now.",
-    };
-  }
+    },
+    async claimWithdrawalAtomic({ sellerId: sid, amountSen, idempotencyKey }) {
+      const { data, error } = await service.rpc("create_seller_withdrawal_atomic", {
+        p_seller_id: sid,
+        p_amount_sen: amountSen,
+        p_idempotency_key: idempotencyKey,
+      });
+      const row = (Array.isArray(data) ? data[0] : data) as ClaimWithdrawalRow | undefined;
+      return {
+        data: row ?? null,
+        error: error ? { message: error.message } : null,
+      };
+    },
+    async recordProviderOutcomeAtomic({
+      attemptToken,
+      providerOutcome,
+      simulationRef,
+      reason,
+    }) {
+      const { error } = await service.rpc("record_provider_attempt_outcome_atomic", {
+        p_attempt_token: attemptToken,
+        p_provider_outcome: providerOutcome,
+        p_simulation_ref: simulationRef,
+        p_reason: reason,
+      });
+      return { error: error ? { message: error.message } : null };
+    },
+    async finalizeWithdrawalAtomic({
+      withdrawalId,
+      attemptToken,
+      outcome,
+      transferRef,
+      failureReason,
+    }) {
+      const { data, error } = await service.rpc("finalize_seller_withdrawal_atomic", {
+        p_withdrawal_id: withdrawalId,
+        p_attempt_token: attemptToken,
+        p_outcome: outcome,
+        p_transfer_ref: transferRef,
+        p_failure_reason: failureReason,
+      });
+      return {
+        data: typeof data === "string" ? data : null,
+        error: error ? { message: error.message } : null,
+      };
+    },
+    async getPersistedWithdrawal(sid, withdrawalId) {
+      const { data, error } = await service
+        .from("payout_requests")
+        .select(
+          "id,withdrawal_code,amount_sen,masked_bank_summary,status,transfer_ref,failure_reason,reconciliation_reason,completed_at"
+        )
+        .eq("seller_id", sid)
+        .eq("id", withdrawalId)
+        .maybeSingle();
+      return {
+        data: (data as PersistedPayoutRequestRow | null) ?? null,
+        error: error ? { message: error.message } : null,
+      };
+    },
+    async countReservedAllocations(withdrawalId) {
+      const { count, error } = await service
+        .from("payout_allocations")
+        .select("id", { count: "exact", head: true })
+        .eq("payout_request_id", withdrawalId)
+        .eq("status", "reserved");
+      return {
+        count: typeof count === "number" ? count : null,
+        error: error ? { message: error.message } : null,
+      };
+    },
+  };
 
-  const row = (Array.isArray(claimRows) ? claimRows[0] : claimRows) as
-    | {
-        action: string;
-        withdrawal_id: string;
-        withdrawal_code: string;
-        amount_sen: number;
-        attempt_token: string | null;
-        masked_bank_summary: string;
-      }
-    | undefined;
-
-  if (!row) {
-    return { ok: false, message: "Unexpected withdrawal reservation response." };
-  }
-
-  if (row.action === "existing" || !row.attempt_token) {
-    revalidatePath("/seller/withdrawals");
-    revalidatePath("/seller");
-    return {
-      ok: true,
-      reference: row.withdrawal_code,
-      message: `Withdrawal ${row.withdrawal_code} already recorded.`,
-    };
-  }
-
-  // Automatically process via replaceable server-only simulated bank provider
-  let outcome: "paid" | "failed" | "reconciliation_required" = "failed";
-  let transferRef: string | null = null;
-  let failureReason: string | null = null;
-
-  try {
-    const provider = getBankPayoutProvider();
-    const res = await provider.executeDisbursement({
-      withdrawalCode: row.withdrawal_code,
-      sellerId,
-      amountSen: row.amount_sen,
-      idempotencyKey,
-      bankName: row.masked_bank_summary.split("·")[0]?.trim() || "Malaysian Bank",
-      accountLast4: row.masked_bank_summary.match(/\*{4}(\d{4})/)?.[1] ?? "0000",
-    });
-    outcome = res.outcome;
-    transferRef = res.transferRef ?? null;
-    failureReason = res.failureReason ?? null;
-  } catch (err) {
-    outcome = "reconciliation_required";
-    failureReason =
-      err instanceof Error ? err.message : "Simulated bank provider error";
-  }
-
-  // Persist authoritative provider outcome BEFORE finalization so crashes/restarts recover safely (P0.5)
-  await service.rpc("record_provider_attempt_outcome_atomic", {
-    p_attempt_token: row.attempt_token,
-    p_provider_outcome: outcome,
-    p_simulation_ref: transferRef,
-    p_reason: failureReason,
-  });
-
-  await service.rpc("finalize_seller_withdrawal_atomic", {
-    p_withdrawal_id: row.withdrawal_id,
-    p_attempt_token: row.attempt_token,
-    p_outcome: outcome,
-    p_transfer_ref: transferRef,
-    p_failure_reason: failureReason,
+  const result: WithdrawalActionResult = await executeSellerWithdrawalFlow({
+    sellerId,
+    amountSen: input.amountSen,
+    idempotencyKey: input.idempotencyKey,
+    expectedBankSummary: input.expectedBankSummary,
+    adapter,
+    provider: getBankPayoutProvider(),
   });
 
   revalidatePath("/seller/withdrawals");
   revalidatePath("/seller");
   revalidatePath("/admin");
 
-  if (outcome === "paid") {
-    return {
-      ok: true,
-      reference: transferRef ?? row.withdrawal_code,
-      message: `Simulated bank transfer completed (${row.withdrawal_code} · Ref ${transferRef}). No real bank transfer occurred (FYP simulation).`,
-    };
-  }
-  if (outcome === "reconciliation_required") {
-    return {
-      ok: false,
-      reference: row.withdrawal_code,
-      message: `Withdrawal ${row.withdrawal_code} is held for reconciliation due to an uncertain provider response.`,
-    };
-  }
-  return {
-    ok: false,
-    reference: row.withdrawal_code,
-    message: `Withdrawal ${row.withdrawal_code} failed (${failureReason}). Your reserved balance has been restored.`,
-  };
-}
-
-// -----------------------------------------------------------------------------
-// Phase 6D.2: Return & Refund Execution Actions
-// -----------------------------------------------------------------------------
-export async function buyerReportReturnAction(
-  refundId: string
-): Promise<ActionFeedback> {
-  if (!isValidUuid(refundId)) {
-    return { ok: false, message: "Invalid refund reference." };
-  }
-  const session = await getSessionSummary();
-  const elig = evaluateBuyerEligibility(session);
-  if (!elig.eligible) {
-    return { ok: false, message: elig.reason || "Sign in required." };
-  }
-  const supabase = await createSupabaseServerClient();
-  if (!supabase) return { ok: false, message: "Database unavailable." };
-
-  const { error } = await supabase.rpc("buyer_report_return_atomic", {
-    p_refund_id: refundId,
-  });
-  if (error) {
-    return { ok: false, message: "Could not mark item returned right now." };
-  }
-  revalidatePath("/orders");
-  revalidatePath("/orders/[orderId]", "page");
-  revalidatePath("/seller/orders/[orderId]", "page");
-  revalidatePath("/seller/disputes");
-  revalidatePath("/admin");
-  return {
-    ok: true,
-    message: "Return reported. Waiting for seller or admin to confirm physical receipt.",
-  };
-}
-
-export async function confirmReturnReceiptAction(input: {
-  refundId: string;
-  itemCondition: "resellable" | "damaged" | "missing";
-  isAdminException?: boolean;
-  exceptionReason?: string;
-}): Promise<ActionFeedback> {
-  if (!isValidUuid(input.refundId)) {
-    return { ok: false, message: "Invalid refund reference." };
-  }
-  const supabase = await createSupabaseServerClient();
-  if (!supabase) return { ok: false, message: "Database unavailable." };
-
-  const { error } = await supabase.rpc("confirm_return_receipt_atomic", {
-    p_refund_id: input.refundId,
-    p_item_condition: input.itemCondition,
-    p_is_admin_exception: Boolean(input.isAdminException),
-    p_exception_reason: input.exceptionReason?.trim() || null,
-  });
-  if (error) {
-    if (error.message.includes("ADMIN_EXCEPTION_REASON_REQUIRED")) {
-      return {
-        ok: false,
-        message: "Admin return exceptions require a written justification (min 10 characters).",
-      };
-    }
-    if (error.message.includes("MISSING_ITEM_REQUIRES_ADMIN_EXCEPTION")) {
-      return {
-        ok: false,
-        message: "Missing items cannot be marked returned; record an admin return exception instead.",
-      };
-    }
-    return { ok: false, message: "Could not confirm return receipt." };
-  }
-  revalidatePath("/orders");
-  revalidatePath("/orders/[orderId]", "page");
-  revalidatePath("/seller/orders/[orderId]", "page");
-  revalidatePath("/seller/disputes");
-  revalidatePath("/admin");
-  return {
-    ok: true,
-    message: input.isAdminException
-      ? "Admin return exception recorded. Refund is now eligible for review."
-      : "Physical return confirmed. Refund is now eligible for execution.",
-  };
-}
-
-export async function adminConfigureRefundReturnAction(input: {
-  refundId: string;
-  returnRequired: boolean;
-  returnInstructions?: string;
-}): Promise<ActionFeedback> {
-  if (!isValidUuid(input.refundId)) {
-    return { ok: false, message: "Invalid refund reference." };
-  }
-  const session = await getSessionSummary();
-  if (!session.isAuthenticated || !session.isActiveAdmin) {
-    return { ok: false, message: "Active administrator access required." };
-  }
-  const supabase = await createSupabaseServerClient();
-  if (!supabase) return { ok: false, message: "Database unavailable." };
-
-  const { error } = await supabase.rpc("admin_configure_refund_return_atomic", {
-    p_refund_id: input.refundId,
-    p_return_required: input.returnRequired,
-    p_return_instructions: input.returnInstructions?.trim() || null,
-  });
-  if (error) {
-    return { ok: false, message: "Could not update return requirement." };
-  }
-  revalidatePath("/admin");
-  revalidatePath("/orders");
-  revalidatePath("/orders/[orderId]", "page");
-  revalidatePath("/seller/orders/[orderId]", "page");
-  revalidatePath("/seller/disputes");
-  return {
-    ok: true,
-    message: input.returnRequired
-      ? "Return required enabled. Refund execution is paused until return is confirmed."
-      : "Return requirement cleared. Refund is ready for execution.",
-  };
-}
-
-export async function adminApproveRefundRestockAction(input: {
-  refundId: string;
-  approve: boolean;
-  items?: Array<{ order_item_id: string; quantity: number }>;
-}): Promise<ActionFeedback> {
-  if (!isValidUuid(input.refundId)) {
-    return { ok: false, message: "Invalid refund reference." };
-  }
-  const session = await getSessionSummary();
-  if (!session.isAuthenticated || !session.isActiveAdmin) {
-    return { ok: false, message: "Active administrator access required." };
-  }
-  const supabase = await createSupabaseServerClient();
-  if (!supabase) return { ok: false, message: "Database unavailable." };
-
-  const { data, error } = await supabase.rpc(
-    "admin_approve_refund_restock_atomic",
-    {
-      p_refund_id: input.refundId,
-      p_approve: input.approve,
-      p_items: input.items ?? null,
-    }
-  );
-  if (error) {
-    if (error.message.includes("RESTOCK_REQUIRES_RESELLABLE_RETURN")) {
-      return {
-        ok: false,
-        message:
-          "Handed-over items require confirmed physical return in resellable condition before restocking.",
-      };
-    }
-    if (error.message.includes("FOOD_OR_SERVICE_NOT_RESTOCKABLE")) {
-      return {
-        ok: false,
-        message: "Food and service listings cannot be restocked.",
-      };
-    }
-    if (error.message.includes("RESTOCK_UNSUITABLE_CONDITION")) {
-      return {
-        ok: false,
-        message: "Damaged or missing items cannot be restocked.",
-      };
-    }
-    return { ok: false, message: "Could not process restock decision." };
-  }
-  revalidatePath("/admin");
-  return {
-    ok: true,
-    message:
-      data === "approved_restocked"
-        ? "Stock restored safely (logged immutably)."
-        : data === "approved_pending_refund"
-          ? "Restock plan approved; inventory will update atomically when refund succeeds."
-          : data === "inventory_exception"
-            ? "Inventory exception logged (listing/variant ineligible or missing)."
-            : "Restock declined.",
-  };
+  return result;
 }
 
 export async function adminExecuteRefundAction(
   refundId: string
-): Promise<ActionFeedback> {
+): Promise<ActionFeedback & { refund?: ConfirmedAdminRefund }> {
   if (!isValidUuid(refundId)) {
     return { ok: false, message: "Invalid refund reference." };
   }
@@ -473,18 +286,20 @@ export async function adminExecuteRefundAction(
   const service = getServerServiceClient();
   if (!service) return { ok: false, message: "Database service unavailable." };
 
+  const readSucceededRefund = async (): Promise<ConfirmedAdminRefund | undefined> => {
+    const { data } = await service.from("order_refunds")
+      .select("status,refund_ref,completed_at").eq("id", refundId).maybeSingle();
+    return data?.status === "succeeded"
+      ? { status: "succeeded", refundRef: data.refund_ref, completedAt: data.completed_at }
+      : undefined;
+  };
+
   const { data: claimRows, error: claimErr } = await service.rpc(
     "claim_order_refund_execution_atomic",
     { p_refund_id: refundId, p_admin_id: adminId }
   );
 
   if (claimErr) {
-    if (claimErr.message.includes("RETURN_CONFIRMATION_REQUIRED")) {
-      return {
-        ok: false,
-        message: "Physical return must be confirmed before executing this refund.",
-      };
-    }
     if (claimErr.message.includes("ORDER_ALREADY_REFUNDED")) {
       return { ok: false, message: "This order already has a completed refund." };
     }
@@ -505,7 +320,8 @@ export async function adminExecuteRefundAction(
 
   if (!row) return { ok: false, message: "Unexpected refund claim response." };
   if (row.action === "already_succeeded") {
-    return { ok: true, message: `Refund ${row.refund_code} was already finalized.` };
+    revalidatePath("/admin");
+    return { ok: true, message: `Refund ${row.refund_code} was already finalized.`, refund: await readSucceededRefund() };
   }
   if (row.action !== "claimed" || !row.attempt_token) {
     return {
@@ -542,7 +358,7 @@ export async function adminExecuteRefundAction(
     p_reason: failureReason,
   });
 
-  await service.rpc("finalize_order_refund_atomic", {
+  const { data: finalStatus, error: finalizeError } = await service.rpc("finalize_order_refund_atomic", {
     p_refund_id: refundId,
     p_attempt_token: row.attempt_token,
     p_outcome: outcome,
@@ -550,20 +366,27 @@ export async function adminExecuteRefundAction(
     p_failure_reason: failureReason,
   });
 
-  revalidatePath("/admin");
+  revalidatePath("/admin", "layout");
   revalidatePath("/orders");
   revalidatePath("/orders/[orderId]", "page");
   revalidatePath("/seller/orders/[orderId]", "page");
   revalidatePath("/seller/disputes");
   revalidatePath("/seller/orders");
   revalidatePath("/seller");
+  revalidatePath("/seller/withdrawals");
+  revalidatePath("/notifications");
 
-  if (outcome === "succeeded") {
+  const refund = await readSucceededRefund();
+  if (refund) {
     return {
       ok: true,
-      reference: refundRef ?? row.refund_code,
-      message: `Simulated refund finalized (${row.refund_code} · Ref ${refundRef}). Financial ledger and order status updated atomically.`,
+      refund,
+      reference: refund.refundRef ?? row.refund_code,
+      message: `Simulated refund finalized (${row.refund_code}).`,
     };
+  }
+  if (finalizeError || finalStatus !== outcome || outcome === "succeeded") {
+    return { ok: false, message: "Refund completion could not be confirmed. Check its current status before retrying." };
   }
   return {
     ok: false,
@@ -604,7 +427,52 @@ export async function adminRunSafeRecoveryAction(input: {
     };
   }
 
-  revalidatePath("/admin");
+  // Only audit meaningful recovery outcomes (never no-op already_* checks).
+  // Distinguish recovery admin (adminId) from original execution initiator.
+  // Never turn a successful financial recovery into a false failure if audit logging fails.
+  const outcomeStr = String(data ?? "").trim().toLowerCase();
+  if (
+    outcomeStr === "paid" ||
+    outcomeStr === "succeeded" ||
+    outcomeStr === "failed" ||
+    outcomeStr === "held_uncertain"
+  ) {
+    try {
+      let targetRef: string | null = null;
+      let initiatorId: string | null = null;
+      if (input.entityType === "refund") {
+        const { data: rRow } = await service
+          .from("order_refunds")
+          .select("refund_code,initiated_by")
+          .eq("id", input.entityId)
+          .maybeSingle();
+        const r = rRow as { refund_code?: string | null; initiated_by?: string | null } | null;
+        targetRef = r?.refund_code ?? null;
+        initiatorId = r?.initiated_by ?? null;
+      } else {
+        const { data: wRow } = await service
+          .from("payout_requests")
+          .select("withdrawal_code,processed_by")
+          .eq("id", input.entityId)
+          .maybeSingle();
+        const w = wRow as { withdrawal_code?: string | null; processed_by?: string | null } | null;
+        targetRef = w?.withdrawal_code ?? null;
+        initiatorId = w?.processed_by ?? null;
+      }
+      await service.rpc("admin_log_financial_recovery_audit", {
+        p_admin_id: adminId,
+        p_entity_type: input.entityType,
+        p_entity_id: input.entityId,
+        p_outcome: outcomeStr,
+        p_target_ref: targetRef,
+        p_initiator_id: initiatorId,
+      });
+    } catch {
+      // Non-blocking until Phase A-B SQL migration is applied
+    }
+  }
+
+  revalidatePath("/admin", "layout");
   revalidatePath("/seller/withdrawals");
   revalidatePath("/seller");
   revalidatePath("/orders");
@@ -612,6 +480,11 @@ export async function adminRunSafeRecoveryAction(input: {
   revalidatePath("/seller/orders/[orderId]", "page");
 
   if (data === "paid" || data === "succeeded") {
+    if (input.entityType === "refund") {
+      revalidatePath("/seller/orders");
+      revalidatePath("/seller/disputes");
+      revalidatePath("/notifications");
+    }
     return {
       ok: true,
       message: `Recovered from persisted provider evidence: finalized as ${data}.`,
@@ -620,8 +493,9 @@ export async function adminRunSafeRecoveryAction(input: {
   if (data === "failed") {
     return {
       ok: true,
-      message:
-        "Recovered from verified provider failure: marked failed and released reserved allocations once.",
+      message: input.entityType === "refund"
+        ? "Refund failure verified. Order earnings remain frozen."
+        : "Recovered from verified provider failure: marked failed and released reserved allocations once.",
     };
   }
   if (data === "held_uncertain") {

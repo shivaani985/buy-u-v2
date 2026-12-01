@@ -15,31 +15,29 @@ export default async function CartPage() {
   const { eligibility, summary, error } = await getCartPageData(session);
 
   return (
-    <div className="mx-auto w-full max-w-[1320px] px-4 py-6 sm:px-6 lg:px-10">
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <Link
-            href="/marketplace"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#6B6779] transition hover:text-[#4E2A84]"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Back to Marketplace</span>
-          </Link>
-          <h1 className="mt-2 text-2xl font-extrabold tracking-[-0.02em] text-[#14121A] sm:text-3xl">
-            Shopping Cart
-          </h1>
-          <p className="mt-1 text-sm text-[#6B6779]">
-            Items are grouped by campus seller and validated against live stock.
-          </p>
-        </div>
+    <div className="min-h-[calc(100vh-4rem)] bg-[#F7F7F9]">
+      <div className="mx-auto w-full max-w-[1280px] px-4 py-6 sm:px-6 lg:px-8">
+        <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <Link
+              href="/marketplace"
+              className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-[#6B6779] transition-colors hover:text-[#4E2A84]"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Back to Marketplace</span>
+            </Link>
+            <h1 className="mt-1.5 text-[26px] font-bold tracking-[-0.025em] text-[#14121A] sm:text-[30px]">
+              Shopping Cart
+            </h1>
+          </div>
 
-        {eligibility.eligible && summary.totalQuantity > 0 ? (
-          <p className="text-sm font-semibold text-[#4E2A84]">
-            {summary.totalQuantity}{" "}
-            {summary.totalQuantity === 1 ? "item" : "items"} in cart
-          </p>
-        ) : null}
-      </div>
+          {eligibility.eligible && summary.totalQuantity > 0 ? (
+            <p className="tabular-price text-[13.5px] font-semibold text-[#4E2A84]">
+              {summary.totalQuantity}{" "}
+              {summary.totalQuantity === 1 ? "item" : "items"} in cart
+            </p>
+          ) : null}
+        </div>
 
       {!eligibility.eligible ? (
         <section className="rounded-2xl border border-[#E6E3EE] bg-white p-6 sm:p-8">
@@ -106,6 +104,7 @@ export default async function CartPage() {
       ) : (
         <CartClient summary={summary} />
       )}
+      </div>
     </div>
   );
 }

@@ -2,14 +2,15 @@
 
 import { revalidatePath } from "next/cache";
 import { evaluateBuyerEligibility } from "@/lib/buyer/validation";
+import type { AdminDisputeResolution } from "@/lib/disputes/data";
 import {
   isDisputeEvidencePathOwned,
   isValidDisputeReasonCode,
+  isValidResolutionExplanation,
   isValidUuid,
   MAX_DISPUTE_EVIDENCE_FILES,
   type DisputeResolutionType,
 } from "@/lib/disputes/validation";
-import { evaluateSellerEligibility } from "@/lib/seller/validation";
 import {
   createSupabaseServerClient,
   getSessionSummary,
@@ -32,11 +33,33 @@ export interface AdminDisputeActionResult {
 }
 
 function mapDisputeRpcError(message: string): string {
+  if (message.includes("DISPUTE_REVIEW_REQUIRED")) {
+    return "Mark this dispute Under Review before recording a resolution.";
+  }
+  if (message.includes("INVALID_RESOLUTION_EXPLANATION")) {
+    return "Enter a resolution explanation between 20 and 2,000 characters.";
+  }
   if (message.includes("FORBIDDEN_BUYER_ONLY")) {
     return "Only the buyer of this order can open a dispute.";
   }
   if (message.includes("FORBIDDEN_SELLER_ONLY")) {
     return "Only the seller of this order can respond to this dispute.";
+  }
+  if (message.includes("FORBIDDEN_ORDER_PARTICIPANT") || message.includes("FORBIDDEN_DISPUTE_RESPONSE")) {
+    return "Your account cannot take this action on the dispute.";
+  }
+  if (message.includes("DISPUTE_COLLECTION_WINDOW")) {
+    return "This reason is unavailable until the required collection time.";
+  }
+  if (message.includes("COLLECTION_NOT_STARTED")) {
+    return "Administrative completion is available when the purchased collection window starts.";
+  }
+  if (message.includes("ADMIN_COMPLETION_AUTHORIZATION_REQUIRED")) {
+    return "Confirm administrative completion before recording this decision.";
+  }
+  if (message.includes("ORDER_FINALLY_SETTLED")) return "This order has been finally settled.";
+  if (message.includes("INVALID_CUSTOM_DISPUTE_REASON")) {
+    return "Specify a reason in up to 200 characters.";
   }
   if (message.includes("FORBIDDEN_ADMIN_ONLY")) {
     return "Active administrator privileges are required.";
@@ -51,7 +74,7 @@ function mapDisputeRpcError(message: string): string {
     return "Only verified paid orders can be disputed.";
   }
   if (message.includes("DISPUTE_WINDOW_EXPIRED")) {
-    return "The 3-day (72-hour) post-completion buyer protection window has ended.";
+    return "The buyer protection window recorded for this order has ended.";
   }
   if (message.includes("FUNDS_ALREADY_DISBURSED")) {
     return "Funds for this completed order have already been disbursed and cannot be automatically frozen.";
@@ -89,6 +112,7 @@ function mapDisputeRpcError(message: string): string {
 export async function openOrderDisputeAction(input: {
   orderId: string;
   reasonCode: string;
+  customReason?: string;
   description: string;
   evidencePaths: string[];
 }): Promise<OpenDisputeResult> {
@@ -97,6 +121,10 @@ export async function openOrderDisputeAction(input: {
   }
   if (!isValidDisputeReasonCode(input.reasonCode)) {
     return { ok: false, message: "Select a valid dispute reason." };
+  }
+  const customReason = input.customReason?.trim() ?? "";
+  if (input.reasonCode === "other" && (!customReason || customReason.length > 200)) {
+    return { ok: false, message: "Specify a reason in up to 200 characters." };
   }
   const desc = (input.description ?? "").trim();
   if (desc.length < 20 || desc.length > 2000) {
@@ -135,6 +163,7 @@ export async function openOrderDisputeAction(input: {
     p_reason_code: input.reasonCode,
     p_description: desc,
     p_evidence_paths: paths,
+    p_custom_reason: input.reasonCode === "other" ? customReason : null,
   });
 
   if (error) {
@@ -152,6 +181,7 @@ export async function openOrderDisputeAction(input: {
   revalidatePath("/seller/disputes");
   revalidatePath("/seller");
   revalidatePath("/admin");
+  revalidatePath("/notifications");
 
   return {
     ok: true,
@@ -160,7 +190,7 @@ export async function openOrderDisputeAction(input: {
   };
 }
 
-export async function submitSellerDisputeResponseAction(input: {
+export async function submitDisputeResponseAction(input: {
   disputeId: string;
   orderId: string;
   response: string;
@@ -179,20 +209,20 @@ export async function submitSellerDisputeResponseAction(input: {
   const paths = (input.evidencePaths ?? []).slice(0, MAX_DISPUTE_EVIDENCE_FILES);
 
   const session = await getSessionSummary();
-  const eligibility = evaluateSellerEligibility(session);
-  const sellerId = session.profile?.id;
+  const eligibility = evaluateBuyerEligibility(session);
+  const userId = eligibility.userId;
   if (!eligibility.eligible) {
     return {
       ok: false,
-      message: eligibility.reason || "Seller verification required.",
+      message: eligibility.reason || "Sign in with your UMS account first.",
     };
   }
-  if (!sellerId) {
-    return { ok: false, message: "Seller account not found." };
+  if (!userId) {
+    return { ok: false, message: "Account not found." };
   }
 
   for (const p of paths) {
-    if (!isDisputeEvidencePathOwned(p, sellerId, input.orderId)) {
+    if (!isDisputeEvidencePathOwned(p, userId, input.orderId)) {
       return {
         ok: false,
         message: "One or more uploaded evidence paths are invalid.",
@@ -233,7 +263,7 @@ export async function submitSellerDisputeResponseAction(input: {
 export async function adminMarkDisputeUnderReviewAction(input: {
   disputeId: string;
   adminNotes?: string;
-}): Promise<AdminDisputeActionResult> {
+}): Promise<AdminDisputeActionResult & { review?: { status: "under_review"; underReviewAt: string | null } }> {
   if (!isValidUuid(input.disputeId)) {
     return { ok: false, message: "Invalid dispute reference." };
   }
@@ -246,7 +276,7 @@ export async function adminMarkDisputeUnderReviewAction(input: {
     return { ok: false, message: "Database connection unavailable." };
   }
 
-  const { error } = await supabase.rpc(
+  const { data, error } = await supabase.rpc(
     "admin_mark_dispute_under_review_atomic",
     {
       p_dispute_id: input.disputeId,
@@ -258,25 +288,36 @@ export async function adminMarkDisputeUnderReviewAction(input: {
     return { ok: false, message: mapDisputeRpcError(error.message) };
   }
 
-  revalidatePath("/admin");
+  revalidatePath("/admin", "layout");
   revalidatePath("/orders");
   revalidatePath("/orders/[orderId]", "page");
   revalidatePath("/seller/orders/[orderId]", "page");
   revalidatePath("/seller/disputes");
 
-  return { ok: true, message: "Dispute moved to Under Review." };
+  const row = Array.isArray(data) ? data[0] : data;
+  if (row?.id !== input.disputeId || row.status !== "under_review") {
+    return { ok: false, message: "Could not confirm the review status. Check the refreshed dispute." };
+  }
+  return { ok: true, message: "Dispute moved to Under Review.", review: {
+    status: "under_review", underReviewAt: row.under_review_at,
+  } };
 }
 
 export async function adminResolveDisputeAction(input: {
   disputeId: string;
   resolutionType: DisputeResolutionType;
+  resolutionExplanation: string;
   refundAmountSen?: number | null;
   adminNotes?: string;
-  returnRequired?: boolean;
-  returnInstructions?: string;
-}): Promise<AdminDisputeActionResult> {
+  authorizeCompletion?: boolean;
+  fulfilmentVerified?: boolean;
+}): Promise<AdminDisputeActionResult & { resolution?: AdminDisputeResolution }> {
   if (!isValidUuid(input.disputeId)) {
     return { ok: false, message: "Invalid dispute reference." };
+  }
+  const explanation = typeof input.resolutionExplanation === "string" ? input.resolutionExplanation.trim() : "";
+  if (!isValidResolutionExplanation(explanation)) {
+    return { ok: false, message: "Enter a resolution explanation between 20 and 2,000 characters." };
   }
   const session = await getSessionSummary();
   if (!session.isAuthenticated || !session.isActiveAdmin) {
@@ -287,25 +328,24 @@ export async function adminResolveDisputeAction(input: {
     return { ok: false, message: "Database connection unavailable." };
   }
 
-  const { error } = await supabase.rpc("admin_resolve_order_dispute_atomic", {
+  const { data, error } = await supabase.rpc("admin_resolve_order_dispute_atomic", {
     p_dispute_id: input.disputeId,
     p_resolution_type: input.resolutionType,
+    p_resolution_explanation: explanation,
     p_refund_amount_sen:
       input.resolutionType === "partial_refund"
         ? (input.refundAmountSen ?? null)
         : null,
     p_admin_notes: input.adminNotes?.trim() ? input.adminNotes.trim() : null,
-    p_return_required: Boolean(input.returnRequired),
-    p_return_instructions: input.returnInstructions?.trim()
-      ? input.returnInstructions.trim()
-      : null,
+    p_authorize_completion: input.authorizeCompletion === true,
+    p_fulfilment_verified: input.fulfilmentVerified === true,
   });
 
   if (error) {
     return { ok: false, message: mapDisputeRpcError(error.message) };
   }
 
-  revalidatePath("/admin");
+  revalidatePath("/admin", "layout");
   revalidatePath("/orders");
   revalidatePath("/orders/[orderId]", "page");
   revalidatePath("/seller/orders/[orderId]", "page");
@@ -313,10 +353,26 @@ export async function adminResolveDisputeAction(input: {
   revalidatePath("/seller/orders");
   revalidatePath("/seller");
 
-  const msg =
-    input.resolutionType === "release_to_seller"
-      ? "Resolved: Released to seller and order restored to its pre-dispute stage."
-      : "Refund proposal recorded (Pending Execution in Phase 6D.2). Order earnings remain frozen.";
+  const row = Array.isArray(data) ? data[0] : data;
+  if (row?.id !== input.disputeId || row.status !== "resolved") {
+    return { ok: false, message: "Could not confirm the saved resolution. Check the refreshed dispute." };
+  }
 
-  return { ok: true, message: msg };
+  revalidatePath("/seller/withdrawals");
+  revalidatePath("/notifications");
+
+  const msg =
+    row.resolution_type === "release_to_seller"
+      ? "Dispute resolved. Eligible earnings are available for withdrawal."
+      : "Dispute resolved. Execute the refund in Financial Management.";
+
+  return { ok: true, message: msg, resolution: {
+    status: "resolved",
+    resolutionType: row.resolution_type,
+    resolutionExplanation: row.resolution_explanation,
+    refundAmountSen: row.refund_amount_sen,
+    refundExecutionStatus: row.refund_execution_status,
+    resolvedAt: row.resolved_at,
+    orderStatus: row.order_status,
+  } };
 }

@@ -1,5 +1,6 @@
 /**
- * Single authoritative Phase 6D financial & 3-day (72-hour) buyer protection policy.
+ * Effective protection uses the recorded final settlement, the stored deadline,
+ * or 72 hours from completion for orders without a stored deadline.
  * All financial calculations use exact integer sen.
  */
 export const BUYER_PROTECTION_HOURS = 72;
@@ -11,8 +12,10 @@ export const COMMISSION_RATE = 0.02; // 2% of eligible product subtotal
 
 export function getProtectionExpiresAt(
   completedAt: string | null | undefined,
-  explicitProtectionExpiresAt?: string | null
+  explicitProtectionExpiresAt?: string | null,
+  disputeSettledAt?: string | null
 ): string | null {
+  if (disputeSettledAt) return disputeSettledAt;
   if (explicitProtectionExpiresAt) {
     const expMs = Date.parse(explicitProtectionExpiresAt);
     if (!Number.isNaN(expMs)) return new Date(expMs).toISOString();
@@ -24,29 +27,30 @@ export function getProtectionExpiresAt(
 }
 
 /**
- * Exact boundary: buyer post-completion dispute is eligible strictly when
- * `nowMs < protection_expires_at` (falling back to `completed_at + 72 hours`).
+ * Post-completion protection is active strictly before the effective deadline.
  */
 export function isWithinBuyerProtectionWindow(
   completedAt: string | null | undefined,
   nowMs: number = Date.now(),
-  explicitProtectionExpiresAt?: string | null
+  explicitProtectionExpiresAt?: string | null,
+  disputeSettledAt?: string | null
 ): boolean {
-  const expIso = getProtectionExpiresAt(completedAt, explicitProtectionExpiresAt);
+  const expIso = getProtectionExpiresAt(completedAt, explicitProtectionExpiresAt, disputeSettledAt);
   if (!expIso) return false;
   return nowMs < Date.parse(expIso);
 }
 
 /**
- * Exact boundary: undisputed completed earnings become withdrawable at
- * `nowMs >= protection_expires_at` (falling back to `completed_at + 72 hours`).
+ * Completed earnings clear the time hold at the effective deadline.
+ * Callers still enforce payment, active disputes, refunds, and allocations.
  */
 export function isEligibleForWithdrawalRelease(
   completedAt: string | null | undefined,
   nowMs: number = Date.now(),
-  explicitProtectionExpiresAt?: string | null
+  explicitProtectionExpiresAt?: string | null,
+  disputeSettledAt?: string | null
 ): boolean {
-  const expIso = getProtectionExpiresAt(completedAt, explicitProtectionExpiresAt);
+  const expIso = getProtectionExpiresAt(completedAt, explicitProtectionExpiresAt, disputeSettledAt);
   if (!expIso) return false;
   return nowMs >= Date.parse(expIso);
 }

@@ -1,19 +1,20 @@
 import type { Metadata } from "next";
-import { Fraunces, Plus_Jakarta_Sans } from "next/font/google";
+import { Fraunces, Geist } from "next/font/google";
 import { SiteFooter } from "@/components/layout/SiteFooter";
 import { SiteHeader } from "@/components/layout/SiteHeader";
+import { NotificationToastListener } from "@/components/notifications/NotificationToastListener";
 import { getHeaderCounters } from "@/lib/header-counts";
 import { getSessionSummary } from "@/lib/supabase/server";
 import "./globals.css";
 
-const plusJakarta = Plus_Jakarta_Sans({
+const geistSans = Geist({
   subsets: ["latin"],
   weight: ["400", "500", "600", "700", "800"],
-  style: ["normal", "italic"],
-  variable: "--font-plus-jakarta",
+  variable: "--font-geist-sans",
   display: "swap",
 });
 
+// Retained solely for legacy .font-editorial usage on unmigrated pages
 const fraunces = Fraunces({
   subsets: ["latin"],
   weight: ["600", "700", "800"],
@@ -38,10 +39,17 @@ export default async function RootLayout({
 }>) {
   const session = await getSessionSummary();
   const counters = await getHeaderCounters(session);
+  const role = (session.profile?.university_role ?? "").toLowerCase();
+  const status = (session.profile?.status ?? "").toLowerCase();
+  const isEligibleSeller =
+    session.isAuthenticated &&
+    session.isEmailVerified &&
+    role === "student" &&
+    status === "active";
 
   return (
-    <html lang="en" className={`${plusJakarta.variable} ${fraunces.variable}`}>
-      <body className="min-h-screen flex flex-col bg-white text-[#14121A]">
+    <html lang="en" className={`${geistSans.variable} ${fraunces.variable}`}>
+      <body className="min-h-screen flex flex-col bg-[#F7F7F9] text-[#14121A]">
         <a
           href="#main-content"
           className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-md focus:bg-[#4E2A84] focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white"
@@ -56,11 +64,19 @@ export default async function RootLayout({
           unreadNotificationCount={counters.unreadNotificationCount}
         />
 
-        <main id="main-content" className="flex-1 bg-white">
+        {session.isAuthenticated && session.profile?.id ? (
+          <NotificationToastListener userId={session.profile.id} />
+        ) : null}
+
+        <main id="main-content" className="flex-1">
           {children}
         </main>
 
-        <SiteFooter dataSource={session.source} />
+        <SiteFooter
+          dataSource={session.source}
+          isEligibleSeller={isEligibleSeller}
+          isActiveAdmin={session.isActiveAdmin}
+        />
       </body>
     </html>
   );

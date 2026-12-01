@@ -32,7 +32,7 @@ export interface OrderDisplayItem {
 export function OrderBadge({ badge }: { badge: OrderStatusBadge }) {
   return (
     <span
-      className={`inline-flex items-center rounded-lg border px-2.5 py-1 text-xs font-bold ${badge.toneClass}`}
+      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-bold ${badge.toneClass}`}
     >
       {badge.label}
     </span>
@@ -42,21 +42,21 @@ export function OrderBadge({ badge }: { badge: OrderStatusBadge }) {
 export function OrderItems({ items, compact = false, itemAction }: {
   items: OrderDisplayItem[]; compact?: boolean; itemAction?: (item: OrderDisplayItem) => React.ReactNode;
 }) {
-  const visible = compact ? items.slice(0, 1) : items;
   return (
-    <ul className="divide-y divide-[#F0EDF5]">
-      {visible.map((item) => (
+    <ul className="divide-y divide-[#ECEAF3]">
+      {items.map((item) => (
         <li key={item.id} className="flex min-w-0 items-center gap-3.5 py-3.5">
           <div
-            className={`shrink-0 overflow-hidden rounded-xl border border-[#ECEAF2] bg-[#F5F4F8] ${
+            className={`shrink-0 overflow-hidden rounded-xl border border-[#E2E0EB] bg-[#F7F7F9] p-1 ${
               compact ? "size-14 sm:size-16" : "size-16"
             }`}
           >
             <ListingImage
               src={item.imageUrl}
               alt={item.title}
+              fit="contain"
               fallback={
-                <span className="grid size-full place-items-center text-[#6E6A7C]">
+                <span className="grid size-full place-items-center text-[#6B6779]">
                   <Package className="size-5" aria-hidden="true" />
                 </span>
               }
@@ -114,21 +114,11 @@ export function OrderItems({ items, compact = false, itemAction }: {
             )}
             {itemAction && <div className="mt-1">{itemAction(item)}</div>}
           </div>
-          <span
-            className={`tabular-price shrink-0 text-sm font-extrabold text-[#14121A] ${
-              compact ? "hidden sm:block" : "block"
-            }`}
-          >
+          <span className="tabular-price shrink-0 text-sm font-extrabold text-[#14121A]">
             {formatSenToRm(item.quantity * item.unitSen)}
           </span>
         </li>
       ))}
-      {compact && items.length > visible.length && (
-        <li className="py-2.5 text-xs font-semibold text-[#6E6A7C]">
-          +{items.length - visible.length} more{" "}
-          {items.length - visible.length === 1 ? "item" : "items"} in this order
-        </li>
-      )}
     </ul>
   );
 }
@@ -138,9 +128,11 @@ export function OrderDetailsLayout({
   backLabel,
   code,
   name,
+  sellerLogoUrl,
   date,
   badge,
   actions,
+  topSlot,
   children,
   aside,
 }: {
@@ -148,46 +140,84 @@ export function OrderDetailsLayout({
   backLabel: string;
   code: string;
   name: string;
+  sellerLogoUrl?: string | null;
   date: string;
   badge: OrderStatusBadge;
   actions?: ReactNode;
+  topSlot?: ReactNode;
   children: ReactNode;
   aside?: ReactNode;
 }) {
+  const initials =
+    name
+      .split(" ")
+      .filter(Boolean)
+      .map((w) => w[0])
+      .join("")
+      .slice(0, 2)
+      .toUpperCase() || "BU";
+
   return (
-    <div className="bg-[#FAFAFC]">
-      <div className="bori-container py-6 lg:py-8">
+    <div className="min-h-[calc(100vh-4rem)] bg-[#F7F7F9]">
+      <div className="mx-auto w-full max-w-[1320px] px-4 py-6 sm:px-6 lg:px-10">
         <Link
           href={back}
-          className="inline-flex items-center gap-1.5 text-xs font-bold text-[#4E2A84] hover:underline sm:text-sm"
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#6B6779] transition hover:text-[#4E2A84]"
         >
-          <ArrowLeft className="size-4" aria-hidden="true" />
+          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
           <span>{backLabel}</span>
         </Link>
-        <header className="mt-2 mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-[#E6E3EE] pb-4">
+
+        <header className="mt-2 mb-6 flex flex-wrap items-end justify-between gap-4">
           <div className="min-w-0">
-            <h1 className="break-words text-2xl font-extrabold italic tracking-[-0.02em] text-[#111018] sm:text-3xl">
-              Order{" "}
-              <span className="inline-block bg-[#4E2A84] px-3 py-0.5 font-mono text-white hero-marketplace-slab">
-                #{code}
-              </span>
-            </h1>
-            <p className="mt-1.5 break-words text-sm text-[#555062]">
-              {name} &middot; {formatMytDateTime(date)}
-            </p>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h1 className="break-words text-2xl font-extrabold tracking-[-0.02em] text-[#14121A] sm:text-3xl">
+                Order{" "}
+                <span className="font-mono text-[#4E2A84]">#{code}</span>
+              </h1>
+              <OrderBadge badge={badge} />
+            </div>
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-[#6B6779] sm:text-sm">
+              {sellerLogoUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={sellerLogoUrl}
+                  alt={name}
+                  className="h-5 w-5 shrink-0 rounded-full border border-[#E2E0EB] bg-white object-cover"
+                />
+              ) : (
+                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#EFEBF7] text-[9px] font-extrabold text-[#4E2A84]">
+                  {initials}
+                </span>
+              )}
+              <span className="font-semibold text-[#14121A]">{name}</span>
+              <span aria-hidden="true">&middot;</span>
+              <span>{formatMytDateTime(date)}</span>
+            </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <OrderBadge badge={badge} />
-            {actions}
-          </div>
+
+          {actions ? (
+            <div className="flex flex-wrap items-center gap-2">{actions}</div>
+          ) : null}
         </header>
+
+        {topSlot ? <div className="mb-6">{topSlot}</div> : null}
+
         <div
           className={
-            aside ? "grid gap-5 lg:grid-cols-[minmax(0,13fr)_minmax(0,7fr)]" : "max-w-3xl"
+            aside
+              ? "grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start lg:gap-7"
+              : "max-w-3xl"
           }
         >
-          <div className="min-w-0 space-y-4">{children}</div>
-          {aside && <aside className="min-w-0 space-y-4">{aside}</aside>}
+          <div className={`min-w-0 space-y-5 ${aside ? "lg:col-span-8" : ""}`}>
+            {children}
+          </div>
+          {aside ? (
+            <aside className="min-w-0 space-y-5 lg:sticky lg:top-20 lg:col-span-4">
+              {aside}
+            </aside>
+          ) : null}
         </div>
       </div>
     </div>
@@ -196,8 +226,8 @@ export function OrderDetailsLayout({
 
 export function OrderSection({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className={`${orderPanel} px-4 py-4 sm:px-5`}>
-      <h2 className="mb-2.5 text-base font-extrabold italic tracking-[-0.01em] text-[#111018]">
+    <section className="min-w-0 overflow-hidden rounded-2xl border border-[#E2E0EB] bg-white p-5">
+      <h2 className="mb-3 text-base font-bold text-[#14121A]">
         {title}
       </h2>
       {children}

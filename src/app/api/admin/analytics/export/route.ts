@@ -37,9 +37,10 @@ export async function GET(request: NextRequest) {
   );
   const periodLabel = range === "custom" && customStart && customEnd ? `${customStart}_to_${customEnd}` : range;
   const csv = buildAnalyticsCsv([
-    { period: periodLabel, section: "Overview", metric: "Total Registered Members", value: String(stats.overview.totalMembers) },
-    { period: periodLabel, section: "Overview", metric: "Students / Staff", value: `${stats.overview.studentsCount} / ${stats.overview.staffCount}` },
-    { period: periodLabel, section: "Overview", metric: "Measured Active Users", value: String(stats.overview.measuredActiveUsers) },
+    { period: "All time", section: "Overview", metric: "Total Registered Members", value: String(stats.overview.totalMembers), note: "Historical university registrations (excludes dedicated admin accounts)" },
+    { period: "All time", section: "Overview", metric: "Students / Staff", value: `${stats.overview.studentsCount} / ${stats.overview.staffCount}`, note: "Excludes dedicated admin accounts" },
+    { period: "Current", section: "Overview", metric: "Sellers with Published Listings", value: String(stats.overview.activeSellers), note: `${stats.overview.activeListings} published commercial listings` },
+    { period: periodLabel, section: "Overview", metric: "Measured Active Users", value: String(stats.overview.measuredActiveUsers), note: "Excludes dedicated admin accounts" },
     { period: periodLabel, section: "Sales", metric: "Verified Unified Checkouts", value: String(stats.overview.verifiedCheckouts) },
     { period: periodLabel, section: "Sales", metric: "Verified Child Orders", value: String(stats.overview.verifiedTransactions) },
     { period: periodLabel, section: "Sales", metric: "Gross Verified Product Sales", value: formatCurrencySen(stats.overview.grossProductSalesSen) },
@@ -59,8 +60,8 @@ export async function GET(request: NextRequest) {
     { period: "Current", section: "Free Items", metric: "Expired posts", value: String(stats.noticeboard.expired) },
     { period: "All time", section: "Free Items", metric: "Unique contributors", value: String(stats.noticeboard.contributors) },
     { period: "All time", section: "Free Items", metric: "Posts renewed at least once", value: String(stats.noticeboard.renewed) },
-    { period: periodLabel, section: "Trust & Safety", metric: "Open Reports (Submitted/Under Review)", value: String(stats.trustAndSafety.openReports) },
-    { period: periodLabel, section: "Trust & Safety", metric: "Active Disputes", value: String(stats.trustAndSafety.activeDisputes) },
+    { period: "Current", section: "Trust & Safety", metric: "Open Reports (Submitted/Under Review)", value: String(stats.trustAndSafety.openReports) },
+    { period: "Current", section: "Trust & Safety", metric: "Active Disputes", value: String(stats.trustAndSafety.activeDisputes) },
   ]);
 
   return new NextResponse(csv, {

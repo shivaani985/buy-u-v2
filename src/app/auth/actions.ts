@@ -7,6 +7,7 @@ import {
   sanitizeNextPath,
   validateAnyEmailFormat,
   validatePassword,
+  validateStudentRegistration,
   validateUniversityEmail,
 } from "@/lib/auth/validation";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -14,6 +15,7 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 export interface AuthActionState {
   status: "idle" | "error" | "success";
   message?: string;
+  field?: "faculty" | "matricNumber";
 }
 
 async function getOrigin(): Promise<string> {
@@ -29,7 +31,7 @@ export async function signInMember(
 ): Promise<AuthActionState> {
   const emailRaw = String(formData.get("email") ?? "");
   const password = String(formData.get("password") ?? "");
-  const nextPath = sanitizeNextPath(String(formData.get("next") ?? ""), "/marketplace");
+  const nextPath = sanitizeNextPath(String(formData.get("next") ?? ""), "/");
 
   const emailCheck = validateUniversityEmail(emailRaw);
   if (!emailCheck.valid) {
@@ -105,6 +107,13 @@ export async function registerMember(
     return { status: "error", message: emailCheck.error };
   }
 
+  const student = emailCheck.expectedRole === "student"
+    ? validateStudentRegistration(String(formData.get("faculty") ?? ""), String(formData.get("matricNumber") ?? ""))
+    : null;
+  if (student && !student.valid) {
+    return { status: "error", field: student.field, message: student.error };
+  }
+
   if (!displayName || displayName.length < 2) {
     return {
       status: "error",
@@ -138,11 +147,18 @@ export async function registerMember(
       emailRedirectTo: `${origin}/auth/callback?next=/account`,
       data: {
         display_name: displayName,
+        ...(student ? { faculty: student.faculty, matric_number: student.matric } : {}),
       },
     },
   });
 
   if (error) {
+    if (student && (error.code === "unexpected_failure" || error.message === "Database error saving new user")) {
+      return {
+        status: "error",
+        message: "Could not create your account. Check your faculty and matric number. If the number is already linked to an account, contact Buy-U support.",
+      };
+    }
     return {
       status: "error",
       message: error.message || "Unable to register account right now.",
@@ -151,8 +167,9 @@ export async function registerMember(
 
   return {
     status: "success",
-    message:
-      "Registration received. Check your UMS email inbox and click the verification link to activate your Buy-U account.",
+    message: student
+      ? "Check your UMS inbox to verify your email. Then open University Identity in Account Settings to review your matric number."
+      : "Registration received. Check your UMS email inbox and click the verification link to activate your Buy-U account.",
   };
 }
 
@@ -322,4 +339,13 @@ export async function signOutAction() {
   }
   revalidatePath("/", "layout");
   redirect("/");
+}
+
+export async function signOutAdminAction() {
+  const supabase = await createSupabaseServerClient();
+  if (supabase) {
+    await supabase.auth.signOut();
+  }
+  revalidatePath("/", "layout");
+  redirect("/admin/login");
 }

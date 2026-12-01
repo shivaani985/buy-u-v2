@@ -16,7 +16,6 @@ export function foodAvailability(terms: FoodTerms, quantity: number, reserved: n
   const end = Date.parse(terms.pickupWindowEnd ?? "");
   if (!(cutoff < start && start < end)) return "Food details required";
   if (terms.closedAt || cutoff <= now) return quantity <= 0 ? "Sold Out" : "Pre-order Closed";
-  if (quantity <= 0) return "Sold Out";
   return quantity > reserved ? "Pre-order Open" : "Temporarily Unavailable";
 }
 
@@ -48,6 +47,15 @@ export function readFoodForm(form: FormData, isFood: boolean, publishing: boolea
   const cutoff = Date.parse(payload.preorder_close_at ?? "");
   const start = Date.parse(payload.pickup_window_start ?? "");
   const end = Date.parse(payload.pickup_window_end ?? "");
-  return { payload, error: (locked || cutoff > now) && cutoff < start && start < end ? null
-    : "Use a future order cutoff, then a collection start and end in that order (MYT)." };
+  let error: string | null = null;
+  if (!Number.isFinite(cutoff) || !Number.isFinite(start) || !Number.isFinite(end)) {
+    error = "Please complete all required pre-order and collection dates and times.";
+  } else if (!locked && cutoff <= now) {
+    error = "Please select a future pre-order deadline.";
+  } else if (!(cutoff < start)) {
+    error = "The pre-order deadline must be before the collection start time.";
+  } else if (!(start < end)) {
+    error = "The collection end time must be later than the start time.";
+  }
+  return { payload, error };
 }

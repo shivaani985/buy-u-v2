@@ -1,20 +1,24 @@
 import type { Metadata } from "next";
+import Link from "next/link";
+import { AlertCircle, RefreshCw } from "lucide-react";
 import { SellerAnalyticsClient } from "@/components/analytics/SellerAnalyticsClient";
 import { SellerGate } from "@/components/seller/SellerGate";
-import { SellerNav } from "@/components/seller/SellerNav";
-import { loadAnalyticsDataset } from "@/lib/analytics/data";
 import {
+  bucketSellerSalesTrend,
   computeSellerAnalytics,
-  resolveAnalyticsWindow,
-  type AnalyticsRangeKey,
+  resolveSellerReportingWindow,
 } from "@/lib/analytics/metrics";
+import { loadSellerAnalyticsDataset } from "@/lib/analytics/seller-data";
+import { formatSellerReportingPeriod } from "@/lib/analytics/seller-report";
+import { resolvePublicStorageUrl } from "@/lib/format";
 import { evaluateSellerEligibility } from "@/lib/seller/validation";
+import { getPublicSupabaseEnv } from "@/lib/supabase/env";
 import { getSessionSummary } from "@/lib/supabase/server";
 import { getServerServiceClient } from "@/lib/supabase/service";
 
 export const metadata: Metadata = {
-  title: "Seller Business Analytics",
-  description: "Track verified sales, product performance, views, services, and reviews.",
+  title: "Seller Analytics",
+  description: "Understand your sales, earnings and listing performance.",
 };
 
 export const dynamic = "force-dynamic";
@@ -22,7 +26,11 @@ export const dynamic = "force-dynamic";
 export default async function SellerAnalyticsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ range?: string; start?: string; end?: string }>;
+  searchParams: Promise<{
+    range?: string | string[];
+    start?: string | string[];
+    end?: string | string[];
+  }>;
 }) {
   const [session, sp] = await Promise.all([getSessionSummary(), searchParams]);
   const elig = evaluateSellerEligibility(session);
@@ -35,107 +43,98 @@ export default async function SellerAnalyticsPage({
     return null;
   }
 
-  const rawRange = sp.range;
-  const customStart = sp.start?.trim() || null;
-  const customEnd = sp.end?.trim() || null;
-  const range: AnalyticsRangeKey =
-    rawRange === "7d" ||
-    rawRange === "30d" ||
-    rawRange === "90d" ||
-    rawRange === "this_month" ||
-    rawRange === "all" ||
-    (rawRange === "custom" && customStart && customEnd)
-      ? rawRange
-      : "30d";
+  const customStart =
+    typeof sp.start === "string" ? sp.start.trim() : undefined;
+  const customEnd = typeof sp.end === "string" ? sp.end.trim() : undefined;
+  const window = Array.isArray(sp.range)
+    ? null
+    : resolveSellerReportingWindow(sp.range, undefined, customStart, customEnd);
+  const service = getServerServiceClient();
+  const dataset =
+    window && service
+      ? await loadSellerAnalyticsDataset(service, sellerId)
+      : null;
+  const analytics =
+    window && dataset ? computeSellerAnalytics(sellerId, dataset, window) : null;
 
-  const [dataset, service] = await Promise.all([
-    loadAnalyticsDataset(),
-    Promise.resolve(getServerServiceClient()),
-  ]);
-
-  const win = resolveAnalyticsWindow(range, undefined, customStart, customEnd);
-  const analytics = computeSellerAnalytics(
-    sellerId,
-    dataset ?? {
-      profiles: [],
-      listings: [],
-      orders: [],
-      orderItems: [],
-      checkoutSessions: [],
-      legacyPayments: [],
-      refunds: [],
-      views: [],
-      favourites: [],
-      serviceRequests: [],
-      freeNotices: [],
-      freeClaims: [],
-      reviews: [],
-      reports: [],
-      disputes: [],
-    },
-    win
-  );
-
-  let recentReviews: Array<{
-    id: string;
-    rating: number;
-    comment: string;
-    sellerResponse: string | null;
-    createdAt: string;
-  }> = [];
-
-  if (service) {
-    const revRes = await service
-      .from("reviews")
-      .select("id,rating,comment,seller_response,created_at")
-      .eq("seller_id", sellerId)
-      .eq("hidden", false)
-      .order("created_at", { ascending: false })
-      .limit(20)
-      .then(async (res) => {
-        if (!res.error) return res;
-        return service
-          .from("reviews")
-          .select("id,rating,comment,created_at")
-          .eq("seller_id", sellerId)
-          .eq("hidden", false)
-          .order("created_at", { ascending: false })
-          .limit(20);
-      });
-
-    recentReviews = ((revRes.data ?? []) as Array<{ id: string; rating: number; comment: string; seller_response?: string | null; created_at: string }>).map((r) => ({
-      id: r.id,
-      rating: r.rating,
-      comment: r.comment,
-      sellerResponse: r.seller_response ?? null,
-      createdAt: r.created_at,
-    }));
+  const supabaseUrl = getPublicSupabaseEnv()?.url ?? null;
+  const listingMetaById: Record<
+    string,
+    { imageUrl: string | null; isFood: boolean }
+  > = {};
+  if (dataset) {
+    for (const listing of dataset.listings) {
+      if (listing.seller_id !== sellerId) continue;
+      const firstPath = Array.isArray(listing.image_paths)
+        ? listing.image_paths[0]
+        : null;
+      listingMetaById[listing.id] = {
+        imageUrl: resolvePublicStorageUrl("listings", firstPath, supabaseUrl),
+        isFood: Boolean(listing.is_food),
+      };
+    }
   }
 
-  const newOrderCount = (dataset?.orders ?? []).filter(
-    (o) =>
-      o.seller_id === sellerId &&
-      o.status === "paid" && Boolean(o.paid_at)
-  ).length;
+  const retry = new URLSearchParams({ range: window?.key ?? "30d" });
+  if (window?.key === "custom" && customStart && customEnd) {
+    retry.set("start", customStart);
+    retry.set("end", customEnd);
+  }
+
+  if (!window || !analytics) {
+    const isInvalidCustom = !window;
+    return (
+      <div
+        role="status"
+        className="rounded-[18px] border border-[#ECEAF2] bg-white p-6 shadow-[0_2px_8px_rgba(20,18,26,0.04)]"
+      >
+        <div className="flex items-start gap-3.5">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#FEF2F2] text-[#B42318]">
+            <AlertCircle className="h-5 w-5" aria-hidden="true" />
+          </div>
+          <div>
+            <h2 className="text-[16px] font-semibold text-[#14121A]">
+              {isInvalidCustom
+                ? "Invalid custom reporting dates"
+                : "Analytics data is temporarily unavailable"}
+            </h2>
+            <p className="mt-1 text-[13.5px] text-[#5B5668]">
+              {isInvalidCustom
+                ? "Choose a valid calendar start and end date (end date on or after start date) to view your custom report."
+                : "We could not load a complete seller reporting snapshot right now. No figures were approximated or shown as RM 0.00."}
+            </p>
+            <div className="mt-4 flex flex-wrap items-center gap-2.5">
+              <Link
+                href={
+                  isInvalidCustom
+                    ? "/seller/analytics?range=30d"
+                    : `/seller/analytics?${retry.toString()}`
+                }
+                className="bu-press inline-flex items-center gap-1.5 rounded-xl bg-[#4E2A84] px-4 py-2 text-[13px] font-semibold text-white hover:bg-[#381C63]"
+              >
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{isInvalidCustom ? "Show Last 30 Days" : "Try again"}</span>
+              </Link>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <div className="mx-auto w-full max-w-[1200px] space-y-6 px-4 py-6 sm:px-6 lg:px-10">
-      <SellerNav newOrderCount={newOrderCount} />
-      <div>
-        <h1 className="text-2xl font-extrabold tracking-[-0.02em] text-[#14121A] sm:text-3xl">
-          Seller Business Analytics
-        </h1>
-        <p className="mt-1 text-sm text-[#6B6779]">
-          Verified sales trends, listing conversion, service requests, and customer ratings (MYT).
-        </p>
-      </div>
-      <SellerAnalyticsClient
-        range={range}
-        customStart={customStart}
-        customEnd={customEnd}
-        analytics={analytics}
-        recentReviews={recentReviews}
-      />
-    </div>
+    <SellerAnalyticsClient
+      key={retry.toString()}
+      range={window.key}
+      customStart={window.key === "custom" ? customStart : null}
+      customEnd={window.key === "custom" ? customEnd : null}
+      period={formatSellerReportingPeriod(window)}
+      windowStartMs={window.startMs}
+      windowEndMs={window.endMs}
+      asOf={window.key === "custom" ? null : window.endMs}
+      analytics={analytics}
+      trend={bucketSellerSalesTrend(analytics.salesTrend, window)}
+      listingMetaById={listingMetaById}
+    />
   );
 }

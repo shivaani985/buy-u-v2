@@ -41,7 +41,7 @@ All calculations execute in exact integer sen (`src/lib/financials/policy.ts`, `
 - **Strict Shared Lock Order (deadlock-free across Phase 6B/6C/6D):**
   `profiles (seller_id FOR UPDATE)` → `orders (ORDER BY id FOR UPDATE)` → `order_disputes` → `order_refunds` → `payout_requests` → `payout_allocations` → `listings (ORDER BY id FOR UPDATE)` → `listing_variants (ORDER BY id FOR UPDATE)`.
 - **Single Authoritative Dispute Resolution RPC (P0.1):** Legacy 4-parameter `admin_resolve_order_dispute_atomic(uuid, text, integer, text)` is dropped; only the 6-parameter RPC exists.
-- **Separated Restock Workflow (P0.8):**
+- **Historical restock workflow (P0.8, superseded by F08D):** The [F08D migration](sql/phase-f08-refund-inventory-simplification.sql) retires pending decisions and approved plans, preserves historical logs, and removes both restock RPCs. Refund execution leaves inventory unchanged. Sellers manage eligible stock in Edit Listing.
   - `admin_approve_refund_restock_atomic` validates explicit `order_item_id` + `quantity` against purchased quantities, rejects food/service listings and damaged/missing items, requires confirmed resellable return if already handed over, and records `approved_pending_refund` without mutating stock until refund succeeds.
   - `finalize_order_refund_atomic` executes `execute_approved_refund_restock_internal` atomically on refund success, preserving `reserved_quantity <= quantity` and logging missing/incompatible inventory as `inventory_exception` without blocking refund completion.
 - **Durable Provider Processing & Evidence-Based Recovery (P0.4 / P0.5):**

@@ -1,4 +1,5 @@
 import {
+  formatMytDateTime,
   isAuthoritativeOrderPaymentVerified,
   isEligibleForWithdrawalRelease,
 } from "./policy.ts";
@@ -39,6 +40,7 @@ export interface ReconOrder {
   paid_at: string | null;
   completed_at: string | null;
   protection_expires_at?: string | null;
+  dispute_settled_at?: string | null;
 }
 
 export interface ReconRefund {
@@ -125,8 +127,15 @@ export function computePlatformFinancialReconciliation(input: {
   const txRefSeen = new Map<string, number>();
 
   for (const cs of input.checkoutSessions) {
-    if (cs.status === "paid" || cs.paid_at) {
-      totalVerifiedCollectionsSen += cs.total_paid_sen;
+    const resolved = resolvePaymentDisplayAmounts({
+      source: "unified_checkout",
+      checkoutTotalSen: cs.total_paid_sen,
+      status: cs.status,
+      paymentStatus: cs.payment_status,
+      paidAt: cs.paid_at,
+    });
+    if (resolved.verificationState === "verified" && resolved.amountPaidSen !== null) {
+      totalVerifiedCollectionsSen += resolved.amountPaidSen;
       fpxFeesCollectedSen += cs.fpx_fee_sen;
       if (cs.transaction_ref) {
         txRefSeen.set(cs.transaction_ref, (txRefSeen.get(cs.transaction_ref) ?? 0) + 1);
@@ -137,8 +146,18 @@ export function computePlatformFinancialReconciliation(input: {
   const orderById = new Map(input.orders.map((o) => [o.id, o]));
   for (const p of input.legacyPayments) {
     const ord = orderById.get(p.order_id);
-    if (ord && ord.checkout_session_id === null && p.status === "paid" && p.verified_at) {
-      totalVerifiedCollectionsSen += p.amount_sen;
+    if (!ord || ord.checkout_session_id !== null) continue;
+    const resolved = resolvePaymentDisplayAmounts({
+      source: "legacy_order",
+      checkoutTotalSen: p.amount_sen,
+      status: p.status,
+      paymentStatus: p.status,
+      verifiedAt: p.verified_at,
+      orderPaidAt: ord.paid_at,
+      orderCheckoutSessionId: ord.checkout_session_id,
+    });
+    if (resolved.verificationState === "verified" && resolved.amountPaidSen !== null) {
+      totalVerifiedCollectionsSen += resolved.amountPaidSen;
       fpxFeesCollectedSen += ord.fpx_fee_sen;
       if (p.transaction_ref) {
         txRefSeen.set(p.transaction_ref, (txRefSeen.get(p.transaction_ref) ?? 0) + 1);
@@ -151,7 +170,6 @@ export function computePlatformFinancialReconciliation(input: {
   const blockingRefundOrders = new Set<string>();
   const BLOCKING_REFUND_STATUSES = new Set([
     "pending_execution",
-    "awaiting_return",
     "processing",
     "failed",
     "reconciliation_required",
@@ -233,7 +251,7 @@ export function computePlatformFinancialReconciliation(input: {
     } else if (s === "paid" || s === "handed_over") {
       pendingSettlementSen += adjustedNet;
     } else if (s === "completed") {
-      if (isEligibleForWithdrawalRelease(o.completed_at, nowMs, o.protection_expires_at)) {
+      if (isEligibleForWithdrawalRelease(o.completed_at, nowMs, o.protection_expires_at, o.dispute_settled_at)) {
         maturedCompletedNetSen += adjustedNet;
       } else {
         protectionReserveSen += adjustedNet;
@@ -337,21 +355,141 @@ export function computePlatformFinancialReconciliation(input: {
   };
 }
 
+export type PaymentVerificationDisplayState =
+  | "verified"
+  | "review_required"
+  | "unverified";
+
+const UNCERTAIN_PAYMENT_STATUSES = new Set([
+  "late_payment_review",
+  "reconciliation_required",
+  "pending_verification",
+  "processing",
+]);
+
+/**
+ * Derives intended checkout total vs. verified amount paid using the exact
+ * authoritative hosted verification rules (`is_order_payment_verified()`):
+ * - Unified checkout: `status === 'paid'`, `payment_status === 'paid'`, AND `paid_at` present.
+ * - Legacy standalone payment: `status === 'paid'`, `verified_at` present,
+ *   associated standalone order (`checkout_session_id === null`), AND `order.paid_at` present.
+ * Contradictory, missing-timestamp, or reconciliation-required records return
+ * `amountPaidSen: null` and `verificationState: "review_required"` so they are
+ * never misrepresented as confirmed paid or confirmed unpaid (`RM 0.00`).
+ */
+export function resolvePaymentDisplayAmounts(input: {
+  source: "unified_checkout" | "legacy_order";
+  checkoutTotalSen: number;
+  status: string;
+  paymentStatus?: string | null;
+  paidAt?: string | null;
+  verifiedAt?: string | null;
+  orderPaidAt?: string | null;
+  orderCheckoutSessionId?: string | null;
+}): {
+  checkoutTotalSen: number;
+  amountPaidSen: number | null;
+  verificationState: PaymentVerificationDisplayState;
+} {
+  const checkoutTotalSen = Math.max(0, Math.round(input.checkoutTotalSen || 0));
+  const st = (input.status ?? "").trim().toLowerCase();
+  const pst = (input.paymentStatus ?? "").trim().toLowerCase();
+  const hasPaidAt = Boolean(input.paidAt && input.paidAt.trim());
+  const hasVerifiedAt = Boolean(input.verifiedAt && input.verifiedAt.trim());
+  const hasOrderPaidAt = Boolean(input.orderPaidAt && input.orderPaidAt.trim());
+
+  if (input.source === "unified_checkout") {
+    const isVerified = st === "paid" && pst === "paid" && hasPaidAt;
+    if (isVerified) {
+      return {
+        checkoutTotalSen,
+        amountPaidSen: checkoutTotalSen,
+        verificationState: "verified",
+      };
+    }
+
+    const isUncertainOrContradictory =
+      UNCERTAIN_PAYMENT_STATUSES.has(st) ||
+      UNCERTAIN_PAYMENT_STATUSES.has(pst) ||
+      st === "paid" ||
+      pst === "paid" ||
+      hasPaidAt;
+
+    if (isUncertainOrContradictory) {
+      return {
+        checkoutTotalSen,
+        amountPaidSen: null,
+        verificationState: "review_required",
+      };
+    }
+
+    return {
+      checkoutTotalSen,
+      amountPaidSen: 0,
+      verificationState: "unverified",
+    };
+  }
+
+  // Legacy standalone order payment
+  const isStandalone = input.orderCheckoutSessionId == null;
+  const isVerified = isStandalone && st === "paid" && hasVerifiedAt && hasOrderPaidAt;
+  if (isVerified) {
+    return {
+      checkoutTotalSen,
+      amountPaidSen: checkoutTotalSen,
+      verificationState: "verified",
+    };
+  }
+
+  const isUncertainOrContradictory =
+    UNCERTAIN_PAYMENT_STATUSES.has(st) ||
+    UNCERTAIN_PAYMENT_STATUSES.has(pst) ||
+    st === "paid" ||
+    hasVerifiedAt ||
+    hasOrderPaidAt;
+
+  if (isUncertainOrContradictory) {
+    return {
+      checkoutTotalSen,
+      amountPaidSen: null,
+      verificationState: "review_required",
+    };
+  }
+
+  return {
+    checkoutTotalSen,
+    amountPaidSen: 0,
+    verificationState: "unverified",
+  };
+}
+
 export interface SanitizedFinancialCsvRow {
   type: "payment" | "refund" | "withdrawal";
   reference: string;
   orderOrCheckoutCode: string;
   status: string;
   amountRm: string;
+  checkoutTotalRm?: string;
+  amountPaidRm?: string;
+  intendedFpxFeeRm?: string;
+  verificationNote?: string;
   maskedDestination: string;
   simulationMode: string;
   timestamp: string;
 }
 
 function csvEscape(v: string): string {
-  const s = String(v ?? "");
+  let s = String(v ?? "");
+  if (/^[=+\-@\t\r]/.test(s)) {
+    s = `'${s}`;
+  }
   if (/[",\r\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
   return s;
+}
+
+export function formatCsvMytTimestamp(iso: string | null | undefined): string {
+  if (!iso || !iso.trim()) return "";
+  return formatMytDateTime(iso) ?? "";
 }
 
 /**
@@ -366,10 +504,13 @@ export function buildSanitizedFinancialCsv(
     "Reference",
     "Order/Checkout",
     "Status",
-    "Amount (RM)",
+    "Checkout Total (RM)",
+    "Amount Paid (RM)",
+    "Intended FPX Fee (RM)",
+    "Verification Note",
     "Masked Destination",
     "Mode",
-    "Timestamp",
+    "Timestamp (MYT)",
   ].join(",");
 
   const body = rows.map((r) =>
@@ -378,10 +519,133 @@ export function buildSanitizedFinancialCsv(
       csvEscape(r.reference),
       csvEscape(r.orderOrCheckoutCode),
       csvEscape(r.status),
-      csvEscape(r.amountRm),
+      csvEscape(r.checkoutTotalRm ?? ""),
+      csvEscape(r.amountPaidRm ?? r.amountRm),
+      csvEscape(r.intendedFpxFeeRm ?? ""),
+      csvEscape(r.verificationNote ?? ""),
       csvEscape(r.maskedDestination),
       csvEscape(r.simulationMode),
       csvEscape(r.timestamp),
+    ].join(",")
+  );
+  return [header, ...body].join("\n");
+}
+
+export interface PaymentCsvRow {
+  referenceCode: string;
+  source: string;
+  subtotalRm: string;
+  intendedFpxFeeRm: string;
+  checkoutTotalRm: string;
+  amountPaidRm: string;
+  status: string;
+  verificationNote: string;
+  gatewayRef: string;
+  timestampMyt: string;
+}
+
+export function buildPaymentsCsv(rows: PaymentCsvRow[]): string {
+  const header = [
+    "Checkout / Order",
+    "Source",
+    "Subtotal (RM)",
+    "Intended FPX Fee (RM)",
+    "Checkout Total (RM)",
+    "Amount Paid (RM)",
+    "Status",
+    "Verification Note",
+    "Gateway Ref",
+    "Timestamp (MYT)",
+  ].join(",");
+
+  const body = rows.map((r) =>
+    [
+      csvEscape(r.referenceCode),
+      csvEscape(r.source),
+      csvEscape(r.subtotalRm),
+      csvEscape(r.intendedFpxFeeRm),
+      csvEscape(r.checkoutTotalRm),
+      csvEscape(r.amountPaidRm),
+      csvEscape(r.status),
+      csvEscape(r.verificationNote),
+      csvEscape(r.gatewayRef),
+      csvEscape(r.timestampMyt),
+    ].join(",")
+  );
+  return [header, ...body].join("\n");
+}
+
+export interface RefundCsvRow {
+  refundCode: string;
+  orderCode: string;
+  refundType: string;
+  refundAmountRm: string;
+  commissionReversalRm: string;
+  sellerDeductionRm: string;
+  status: string;
+  simulatedRef: string;
+  timestampMyt: string;
+}
+
+export function buildRefundsCsv(rows: RefundCsvRow[]): string {
+  const header = [
+    "Refund Reference",
+    "Order Reference",
+    "Refund Type",
+    "Refund Amount (RM)",
+    "Commission Reversal (RM)",
+    "Seller Deduction (RM)",
+    "Status",
+    "Simulated Reference",
+    "Timestamp (MYT)",
+  ].join(",");
+
+  const body = rows.map((r) =>
+    [
+      csvEscape(r.refundCode),
+      csvEscape(r.orderCode),
+      csvEscape(r.refundType),
+      csvEscape(r.refundAmountRm),
+      csvEscape(r.commissionReversalRm),
+      csvEscape(r.sellerDeductionRm),
+      csvEscape(r.status),
+      csvEscape(r.simulatedRef),
+      csvEscape(r.timestampMyt),
+    ].join(",")
+  );
+  return [header, ...body].join("\n");
+}
+
+export interface WithdrawalCsvRow {
+  withdrawalCode: string;
+  sellerName: string;
+  maskedBankDetails: string;
+  withdrawalAmountRm: string;
+  status: string;
+  simulatedTransferRef: string;
+  timestampMyt: string;
+}
+
+export function buildWithdrawalsCsv(rows: WithdrawalCsvRow[]): string {
+  const header = [
+    "Withdrawal Reference",
+    "Seller",
+    "Masked Bank Details",
+    "Withdrawal Amount (RM)",
+    "Status",
+    "Simulated Transfer Reference",
+    "Timestamp (MYT)",
+  ].join(",");
+
+  const body = rows.map((r) =>
+    [
+      csvEscape(r.withdrawalCode),
+      csvEscape(r.sellerName),
+      csvEscape(r.maskedBankDetails),
+      csvEscape(r.withdrawalAmountRm),
+      csvEscape(r.status),
+      csvEscape(r.simulatedTransferRef),
+      csvEscape(r.timestampMyt),
     ].join(",")
   );
   return [header, ...body].join("\n");

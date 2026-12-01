@@ -6,6 +6,8 @@ interface AuthLayoutProps {
   title: string;
   accentWord?: string;
   subtitle: string;
+  showBrandLockup?: boolean;
+  signInMode?: "member" | "admin";
   children: React.ReactNode;
   footer?: React.ReactNode;
 }
@@ -105,6 +107,8 @@ export function AuthLayout({
   title,
   accentWord = "Buy-U",
   subtitle,
+  showBrandLockup = true,
+  signInMode,
   children,
   footer,
 }: AuthLayoutProps) {
@@ -131,31 +135,33 @@ export function AuthLayout({
 
       {/* Desktop Fixed-Position Brand Logo & Promotional Headline Layered Above Sky */}
       <div className="pointer-events-none absolute inset-y-0 left-0 z-20 hidden w-[53%] lg:block">
-        <div className="pointer-events-auto absolute left-[9%] top-[4.5%] flex items-center gap-3.5">
-          <Link
-            href="/"
-            className="press-feedback inline-flex items-center rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4E2A84]"
-            aria-label="Buy-U Home"
-          >
-            <Image
-              src="/images/logo/buyu-logo-horizontal.png"
-              alt="Buy-U"
-              width={140}
-              height={46}
-              className="h-9 w-auto object-contain select-none"
-              priority
-            />
-          </Link>
-          <div className="h-7 w-px bg-[#C9C2D6]" aria-hidden="true" />
-          <div className="text-left">
-            <p className="text-xs font-semibold leading-tight tracking-tight text-[#14121A]">
-              Universiti Malaysia Sabah
-            </p>
-            <p className="text-[11px] font-medium leading-tight text-[#555062]">
-              Campus Marketplace
-            </p>
+        {showBrandLockup ? (
+          <div className="pointer-events-auto absolute left-[9%] top-[4.5%] flex items-center gap-3.5">
+            <Link
+              href="/"
+              className="press-feedback inline-flex items-center rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4E2A84]"
+              aria-label="Buy-U Home"
+            >
+              <Image
+                src="/images/logo/buyu-logo-horizontal.png"
+                alt="Buy-U"
+                width={140}
+                height={46}
+                className="h-9 w-auto object-contain select-none"
+                priority
+              />
+            </Link>
+            <div className="h-7 w-px bg-[#C9C2D6]" aria-hidden="true" />
+            <div className="text-left">
+              <p className="text-xs font-semibold leading-tight tracking-tight text-[#14121A]">
+                Universiti Malaysia Sabah
+              </p>
+              <p className="text-[11px] font-medium leading-tight text-[#555062]">
+                Campus Marketplace
+              </p>
+            </div>
           </div>
-        </div>
+        ) : null}
 
         <div className="absolute left-[9%] top-[16.5%]">
           <h2 className="text-[clamp(1.9rem,3vw,2.9rem)] font-extrabold leading-[1.08] tracking-tight text-[#4E2A84]">
@@ -185,28 +191,30 @@ export function AuthLayout({
           />
           <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(250,249,252,0.92)_0%,rgba(250,249,252,0.55)_42%,rgba(250,249,252,0.1)_80%,#FAF9FC_100%)]" />
           <div className="relative z-10 flex flex-col justify-start px-5 pt-5">
-            <div className="flex items-center gap-2.5">
-              <Link href="/" aria-label="Buy-U Home" className="press-feedback inline-flex items-center">
-                <Image
-                  src="/images/logo/buyu-logo-horizontal.png"
-                  alt="Buy-U"
-                  width={120}
-                  height={40}
-                  className="h-8 w-auto object-contain select-none"
-                  priority
-                />
-              </Link>
-              <div className="h-5 w-px bg-[#C9C2D6]" aria-hidden="true" />
-              <div>
-                <p className="text-[11px] font-semibold leading-tight text-[#14121A]">
-                  Universiti Malaysia Sabah
-                </p>
-                <p className="text-[10px] font-medium leading-tight text-[#555062]">
-                  Campus Marketplace
-                </p>
+            {showBrandLockup ? (
+              <div className="flex items-center gap-2.5">
+                <Link href="/" aria-label="Buy-U Home" className="press-feedback inline-flex items-center">
+                  <Image
+                    src="/images/logo/buyu-logo-horizontal.png"
+                    alt="Buy-U"
+                    width={120}
+                    height={40}
+                    className="h-8 w-auto object-contain select-none"
+                    priority
+                  />
+                </Link>
+                <div className="h-5 w-px bg-[#C9C2D6]" aria-hidden="true" />
+                <div>
+                  <p className="text-[11px] font-semibold leading-tight text-[#14121A]">
+                    Universiti Malaysia Sabah
+                  </p>
+                  <p className="text-[10px] font-medium leading-tight text-[#555062]">
+                    Campus Marketplace
+                  </p>
+                </div>
               </div>
-            </div>
-            <div className="mt-3">
+            ) : null}
+            <div className={showBrandLockup ? "mt-3" : undefined}>
               <p className="text-2xl font-extrabold leading-tight tracking-tight text-[#4E2A84] sm:text-3xl">
                 Buy · Sell · Share
               </p>
@@ -256,6 +264,25 @@ export function AuthLayout({
               {subtitle}
             </p>
           </div>
+
+          {signInMode ? (
+            <nav aria-label="Sign-in type" className="mt-4 grid grid-cols-2 gap-1 rounded-xl border border-[#E2E0EB] bg-[#EDE5F6] p-1">
+              {([
+                ["member", "Member", "/login"],
+                ["admin", "Admin", "/admin/login"],
+              ] as const).map(([mode, label, href]) =>
+                mode === signInMode ? (
+                  <span key={mode} aria-current="page" className="flex min-h-11 items-center justify-center rounded-lg bg-[#4E2A84] px-3 text-sm font-semibold text-white">
+                    {label}
+                  </span>
+                ) : (
+                  <Link key={mode} href={href} className="flex min-h-11 items-center justify-center rounded-lg px-3 text-sm font-semibold text-[#4E2A84] hover:bg-white/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4E2A84]">
+                    {label}
+                  </Link>
+                )
+              )}
+            </nav>
+          ) : null}
 
           {/* Form Body */}
           <div className="mt-4 sm:mt-5">{children}</div>

@@ -1,3 +1,5 @@
+import { formatMytDateTime } from "../financials/policy.ts";
+
 export interface OrderStatusBadge {
   label: string;
   toneClass: string;
@@ -33,6 +35,7 @@ export function getOrderPresentation(input: {
   hasFinancialIssue?: boolean;
   refundStatus?: string | null;
   isService?: boolean;
+  completionMethod?: string | null;
 }, now: number) {
   const { paymentStatus, paymentDeadline, hasFinancialIssue, refundStatus, isService } = input;
   let status = input.status;
@@ -47,10 +50,10 @@ export function getOrderPresentation(input: {
       : status === "completed" ? "completed"
       : "cancelled";
   const badge = getOrderStatusBadge(status, paymentStatus, isService);
+  if (status === "completed" && input.completionMethod === "admin_resolve") badge.label = "Completed by Admin Resolution";
   if (paymentStatus !== "late_payment_review" && status !== "refunded" && tab === "refund-dispute") {
     if (isBlockingRefundStatus(refundStatus)) {
-      badge.label = refundStatus === "awaiting_return" ? "Refund awaiting return"
-        : refundStatus === "failed" || refundStatus === "reconciliation_required" ? "Refund under review"
+      badge.label = refundStatus === "failed" || refundStatus === "reconciliation_required" ? "Refund under review"
         : "Refund pending";
       badge.toneClass = "bg-amber-50 text-amber-900 border-amber-200";
     } else if (hasFinancialIssue) {
@@ -61,7 +64,42 @@ export function getOrderPresentation(input: {
 }
 
 export function isBlockingRefundStatus(status?: string | null) {
-  return ["pending_execution", "awaiting_return", "processing", "failed", "reconciliation_required"].includes(status ?? "");
+  return ["pending_execution", "processing", "failed", "reconciliation_required"].includes(status ?? "");
+}
+
+/**
+ * Authoritative eligibility rule for buyer-initiated unpaid order cancellation
+ * under To Pay (shared across order cards, details views, and server actions).
+ */
+export function isUnpaidOrderCancellable(
+  input: {
+    status: string;
+    paymentStatus?: string | null;
+    paymentDeadline?: string | null;
+    paidAt?: string | null;
+    hasFinancialIssue?: boolean;
+    refundStatus?: string | null;
+  },
+  now: number
+): boolean {
+  if (input.paidAt) return false;
+  if (input.paymentStatus === "paid" || input.paymentStatus === "late_payment_review") {
+    return false;
+  }
+  if (input.hasFinancialIssue || isBlockingRefundStatus(input.refundStatus)) {
+    return false;
+  }
+  const { status, tab } = getOrderPresentation(
+    {
+      status: input.status,
+      paymentStatus: input.paymentStatus,
+      paymentDeadline: input.paymentDeadline,
+      hasFinancialIssue: input.hasFinancialIssue,
+      refundStatus: input.refundStatus,
+    },
+    now
+  );
+  return tab === "to-pay" && status === "pending_payment";
 }
 
 export function normalizePickupPinInput(raw: string): string {
@@ -70,6 +108,57 @@ export function normalizePickupPinInput(raw: string): string {
 
 export function isValidPickupPinFormat(pin: string): boolean {
   return /^\d{6}$/.test(pin.trim());
+}
+
+/**
+ * Returns the authoritative purchased `pickup_window_start` ISO timestamp for
+ * Pre-order Food orders (strictly from immutable `order_items` snapshots).
+ * Returns `null` for ordinary products, Packaged Food, and services.
+ */
+export function getPreorderCollectionStart(
+  items: ReadonlyArray<{
+    isFood?: boolean | null;
+    availabilityMode?: string | null;
+    pickupWindowStart?: string | null;
+  }>
+): string | null {
+  let latestMs: number | null = null;
+  let latestIso: string | null = null;
+  for (const item of items) {
+    if (
+      item.isFood !== true ||
+      item.availabilityMode !== "pre_order" ||
+      !item.pickupWindowStart
+    ) {
+      continue;
+    }
+    const ms = Date.parse(item.pickupWindowStart);
+    if (Number.isNaN(ms)) continue;
+    if (latestMs === null || ms > latestMs) {
+      latestMs = ms;
+      latestIso = new Date(ms).toISOString();
+    }
+  }
+  return latestIso;
+}
+
+export function isBeforePreorderCollectionStart(
+  collectionStartIso: string | null | undefined,
+  nowMs: number = Date.now()
+): boolean {
+  if (!collectionStartIso) return false;
+  const startMs = Date.parse(collectionStartIso);
+  if (Number.isNaN(startMs)) return false;
+  return nowMs < startMs;
+}
+
+export function formatCollectionNotStartedMessage(
+  collectionStartIso: string | null | undefined
+): string {
+  const formatted = formatMytDateTime(collectionStartIso);
+  return formatted
+    ? `Collection has not started yet. Available from ${formatted}.`
+    : "Collection has not started yet.";
 }
 
 export function getOrderStatusBadge(

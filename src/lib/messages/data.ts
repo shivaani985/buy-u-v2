@@ -1,4 +1,5 @@
 import { resolvePublicStorageUrl } from "@/lib/format";
+import { memberAvatarSrc } from "@/lib/member-avatar";
 import { formatVariationOptionLabel } from "@/lib/seller/variations";
 import { getPublicSupabaseEnv } from "@/lib/supabase/env";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -24,7 +25,7 @@ export interface MessagePeerInfo {
   id: string;
   displayName: string;
   shopName: string | null;
-  logoUrl: string | null;
+  avatarUrl: string | null;
   faculty: string | null;
   badge: string;
 }
@@ -327,11 +328,11 @@ export async function getMessagesPageData(
     await Promise.all([
       supabase
         .from("public_profiles")
-        .select("id,display_name,faculty,university_role")
+        .select("id,display_name,faculty,university_role,avatar_url")
         .in("id", peerIds),
       supabase
         .from("storefronts")
-        .select("seller_id,shop_name,logo_path")
+        .select("seller_id,shop_name")
         .in("seller_id", peerIds),
       supabase
         .from("messages")
@@ -363,6 +364,7 @@ export async function getMessagesPageData(
       display_name: string | null;
       faculty: string | null;
       university_role: string | null;
+      avatar_url: string | null;
     }
   >();
   for (const p of (profilesRes.data ?? []) as Array<{
@@ -370,18 +372,18 @@ export async function getMessagesPageData(
     display_name: string | null;
     faculty: string | null;
     university_role: string | null;
+    avatar_url: string | null;
   }>) {
     profilesMap.set(p.id, p);
   }
 
   const storefrontsMap = new Map<
     string,
-    { shop_name: string | null; logo_path: string | null }
+    { shop_name: string | null }
   >();
   for (const s of (storefrontsRes.data ?? []) as Array<{
     seller_id: string;
     shop_name: string | null;
-    logo_path: string | null;
   }>) {
     storefrontsMap.set(s.seller_id, s);
   }
@@ -589,11 +591,7 @@ export async function getMessagesPageData(
         displayName:
           p?.display_name?.trim() || s?.shop_name?.trim() || "UMS Member",
         shopName: s?.shop_name?.trim() || null,
-        logoUrl: resolvePublicStorageUrl(
-          "listings",
-          s?.logo_path ?? null,
-          env.url
-        ),
+        avatarUrl: memberAvatarSrc(peerId, p?.avatar_url),
         faculty: p?.faculty?.trim() || null,
         badge:
           p?.university_role === "staff"

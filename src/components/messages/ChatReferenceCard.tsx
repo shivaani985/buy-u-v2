@@ -28,6 +28,8 @@ export function ChatReferenceCard({ reference, conversationId, onRemove, now, di
   const quantity = reference.quantity == null ? null : reference.itemId
     ? `Qty ${reference.quantity}` : `${reference.quantity} ${reference.quantity === 1 ? "item" : "items"}`;
   const status = reference.availability?.replaceAll("_", " ");
+  const cutoffDates = reference.foodCutoffs ?? (reference.foodCutoff ? [reference.foodCutoff] : []);
+  const pickup = reference.pickup ?? reference.foodPickupAreas?.join(" · ");
   const offerHref = !disabled && reference.canBargain && `/messages?${new URLSearchParams({
     c: conversationId, listing: reference.targetId, bargain: "1",
     ...(reference.variantId ? { variant: reference.variantId } : {}),
@@ -37,10 +39,10 @@ export function ChatReferenceCard({ reference, conversationId, onRemove, now, di
 
   return (
     <div className="flex min-w-0 items-start gap-2.5 rounded-xl border border-[#E6E3EE] bg-white p-2.5 text-[#1D1D1F]">
-      <div className="grid size-12 shrink-0 place-items-center overflow-hidden rounded-lg bg-[#F4F1FA] text-[#4E2A84]">
+      <div className="grid size-12 shrink-0 place-items-center overflow-hidden rounded-lg border border-[#E2E0EB] bg-[#F7F7F9] text-[#4E2A84]">
         {image ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={image} alt="" loading="lazy" className="size-full object-cover" />
+          <img src={image} alt="" loading="lazy" className="size-full object-contain p-0.5" />
         ) : <Package aria-hidden="true" className="size-5" />}
       </div>
       <div className="min-w-0 flex-1">
@@ -51,8 +53,10 @@ export function ChatReferenceCard({ reference, conversationId, onRemove, now, di
             <p className="break-words text-xs leading-5 text-[#6B6779]">
               {[reference.itemId && reference.code, variation, quantity, price].filter(Boolean).join(" · ")}
             </p>
-            {reference.pickup && <p className="break-words text-xs text-[#6B6779]">{reference.pickup}</p>}
-            {reference.foodCutoff && <p className="text-xs text-ink-secondary">Order by {formatFoodDate(reference.foodCutoff)}</p>}
+            {pickup && <p className="break-words text-xs text-[#6B6779]">{pickup}</p>}
+            {cutoffDates.length > 0 && <p className="break-words text-xs text-ink-secondary">
+              {cutoffDates.length === 1 ? "Order by" : "Order cutoffs"} {cutoffDates.map(formatFoodDate).join(" · ")}
+            </p>}
             {reference.foodPickupStart && reference.foodPickupEnd && <p className="text-xs text-ink-secondary">
               Collect {formatFoodDate(reference.foodPickupStart)} – {formatFoodDate(reference.foodPickupEnd)}
             </p>}

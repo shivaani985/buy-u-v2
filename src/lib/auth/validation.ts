@@ -1,6 +1,37 @@
 export const STUDENT_DOMAIN = "@iluv.ums.edu.my";
 export const STAFF_DOMAIN = "@ums.edu.my";
 
+export const STUDENT_FACULTIES = {
+  FKI: "Fakulti Komputeran dan Informatik (FKI)",
+  FKAL: "Fakulti Kewangan Antarabangsa Labuan (FKAL)",
+} as const;
+export const MATRIC_NUMBER_PATTERN = "[A-Z0-9\\-]{4,20}";
+export const MATRIC_NUMBER_ERROR = "Enter a valid matric number (4–20 letters, numbers, or hyphens).";
+
+function isStudentFaculty(value: string): value is keyof typeof STUDENT_FACULTIES {
+  return Object.hasOwn(STUDENT_FACULTIES, value);
+}
+
+export function studentFacultyLabel(value: string) {
+  return isStudentFaculty(value) ? STUDENT_FACULTIES[value] : value;
+}
+
+export function normalizeMatricNumber(raw: string) {
+  const value = typeof raw === "string" ? raw.trim().toUpperCase() : "";
+  return new RegExp(`^${MATRIC_NUMBER_PATTERN}$`).test(value) ? value : null;
+}
+
+export function validateStudentRegistration(faculty: string, rawMatric: string) {
+  if (!isStudentFaculty(faculty)) {
+    return { valid: false, field: "faculty", error: "Select a faculty." } as const;
+  }
+  const matric = normalizeMatricNumber(rawMatric);
+  if (!matric) {
+    return { valid: false, field: "matricNumber", error: rawMatric.trim() ? MATRIC_NUMBER_ERROR : "Enter your matric number." } as const;
+  }
+  return { valid: true, faculty, matric } as const;
+}
+
 export type ExpectedUniversityRole = "student" | "staff";
 
 export interface EmailValidationResult {

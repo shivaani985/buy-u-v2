@@ -66,6 +66,17 @@ async function requireEligibleStudent() {
   return { ok: true as const, session, supabase, userId };
 }
 
+async function validateActiveCollectionArea(
+  supabase: NonNullable<Awaited<ReturnType<typeof createSupabaseServerClient>>>,
+  areaId: string | null,
+): Promise<string | null> {
+  if (!areaId) return null;
+  const { data, error } = await supabase.from("collection_areas").select("id")
+    .eq("id", areaId).eq("active", true).maybeSingle();
+  if (error) return "Could not verify the campus collection area. Try again.";
+  return data ? null : "Select an active campus collection area before publishing.";
+}
+
 /**
  * Ensures an eligible student has exactly ONE storefront row (idempotent; never creates duplicates).
  */
@@ -113,9 +124,7 @@ export async function initializeStorefrontAction(): Promise<void> {
   }
 
   const defaultName =
-    auth.session.profile?.display_name ||
-    auth.session.profile?.full_name ||
-    auth.session.email?.split("@")[0] ||
+    auth.session.profile?.display_name?.trim() ||
     "Campus Storefront";
 
   await ensureStorefrontInitialized(auth.supabase, auth.userId, defaultName);
@@ -347,6 +356,10 @@ export async function createListingAction(
 
   const foodForm = readFoodForm(formData, validated.data.isFood, validated.data.status === "published");
   if (foodForm.error) return { status: "error", message: foodForm.error };
+  if (validated.data.status === "published") {
+    const areaError = await validateActiveCollectionArea(auth.supabase, validated.data.collectionAreaId);
+    if (areaError) return { status: "error", message: areaError };
+  }
 
   const rawVariationPhotoGroup = String(
     formData.get("variationPhotoGroup") ?? ""
@@ -548,7 +561,11 @@ export async function createListingAction(
     await cleanupNewlyUploadedListingFiles(auth.supabase, uploadedPaths);
     return {
       status: "error",
-      message: `Unable to save listing: ${atomicCreateRes.error.message}`,
+      message: mapAtomicUpdateError(atomicCreateRes.error.message, {
+        preorderCloseAt: foodForm.payload.preorder_close_at,
+        pickupWindowStart: foodForm.payload.pickup_window_start,
+        fallbackPrefix: "Unable to save listing",
+      }),
     };
   } else {
     // Pre-migration fallback: never discard requested variation photos
@@ -603,7 +620,11 @@ export async function createListingAction(
       await cleanupNewlyUploadedListingFiles(auth.supabase, uploadedPaths);
       return {
         status: "error",
-        message: `Unable to save listing: ${insertErr?.message ?? "Unknown error"}`,
+        message: mapAtomicUpdateError(insertErr?.message ?? "Unknown error", {
+          preorderCloseAt: foodForm.payload.preorder_close_at,
+          pickupWindowStart: foodForm.payload.pickup_window_start,
+          fallbackPrefix: "Unable to save listing",
+        }),
       };
     }
 
@@ -653,7 +674,11 @@ export async function createListingAction(
         await cleanupNewlyUploadedListingFiles(auth.supabase, uploadedPaths);
         return {
           status: "error",
-          message: `Unable to publish listing: ${pubErr.message}`,
+          message: mapAtomicUpdateError(pubErr.message, {
+            preorderCloseAt: foodForm.payload.preorder_close_at,
+            pickupWindowStart: foodForm.payload.pickup_window_start,
+            fallbackPrefix: "Unable to publish listing",
+          }),
         };
       }
     }
@@ -762,7 +787,7 @@ export async function updateListingAction(
   const [existingRes, existingVariantsRes] = await Promise.all([
     auth.supabase
       .from("listings")
-      .select("id, seller_id, status, reserved_quantity, published_at, image_paths")
+      .select("id, seller_id, status, reserved_quantity, published_at, image_paths, collection_area_id")
       .eq("id", listingId)
       .maybeSingle(),
     auth.supabase
@@ -782,6 +807,7 @@ export async function updateListingAction(
     reserved_quantity: number;
     published_at: string | null;
     image_paths: string[] | null;
+    collection_area_id: string | null;
   };
 
   if (existing.seller_id !== auth.userId) {
@@ -881,6 +907,11 @@ export async function updateListingAction(
   const foodForm = readFoodForm(formData, validated.data.isFood,
     validated.data.status === "published", Date.now(), Boolean(existing.published_at));
   if (foodForm.error) return { status: "error", message: foodForm.error };
+  if (validated.data.status === "published" &&
+      (!existing.published_at || existing.collection_area_id !== validated.data.collectionAreaId)) {
+    const areaError = await validateActiveCollectionArea(auth.supabase, validated.data.collectionAreaId);
+    if (areaError) return { status: "error", message: areaError };
+  }
 
   const newPhotoKeys = safeParseJson<string[]>(
     formData.get("newPhotoKeysJson"),
@@ -1096,7 +1127,10 @@ export async function updateListingAction(
     );
     return {
       status: "error",
-      message: mapAtomicUpdateError(saveErr.message),
+      message: mapAtomicUpdateError(saveErr.message, {
+        preorderCloseAt: foodForm.payload.preorder_close_at,
+        pickupWindowStart: foodForm.payload.pickup_window_start,
+      }),
     };
   }
 

@@ -14,10 +14,10 @@ import {
 } from "../src/lib/financials/policy.ts";
 import {
   MALAYSIAN_BANKS,
-  encryptBankAccountNumber,
   maskBankAccountNumber,
   validateBankAccountInput,
 } from "../src/lib/financials/bank.ts";
+import { encryptBankAccountNumber } from "../src/lib/financials/bank-encryption.ts";
 import {
   SimulatedBankPayoutProvider,
   SimulatedRefundProvider,
@@ -29,8 +29,13 @@ import {
   runDurableRecoverySweep,
 } from "../src/lib/financials/recovery.ts";
 import {
+  buildPaymentsCsv,
+  buildRefundsCsv,
   buildSanitizedFinancialCsv,
+  buildWithdrawalsCsv,
   computePlatformFinancialReconciliation,
+  formatCsvMytTimestamp,
+  resolvePaymentDisplayAmounts,
 } from "../src/lib/financials/reconciliation.ts";
 import { computeSellerFinancials } from "../src/lib/seller/financials.ts";
 
@@ -52,10 +57,68 @@ const SELLER_DATA_SRC = fs.readFileSync(
   "utf8"
 );
 
+test("F08D: rollback embeds the migration and admin has no restock mutation", () => {
+  const read = (file) => fs.readFileSync(path.join(ROOT, file), "utf8").replaceAll("\r\n", "\n");
+  const base = read("docs/sql/phase-f08-refund-inventory-simplification.sql");
+  const verify = read("docs/sql/phase-f08-refund-inventory-simplification.verify.sql");
+  assert.equal(base.match(/^BEGIN;\n([\s\S]*?)^COMMIT;$/m)[1],
+    verify.match(/^-- BEGIN EMBEDDED MIGRATION BODY\n([\s\S]*?)^-- END EMBEDDED MIGRATION BODY$/m)[1]);
+  assert.match(base, /DROP FUNCTION IF EXISTS public\.admin_approve_refund_restock_atomic/);
+  assert.match(base, /DROP FUNCTION IF EXISTS public\.execute_approved_refund_restock_internal/);
+  assert.doesNotMatch(ACTIONS_SRC, /admin_approve_refund_restock_atomic/);
+  assert.doesNotMatch(read("src/components/admin/AdminFinancialsClient.tsx"), /Approve Restock|Decline Restock/);
+});
+
+test("F08C: admin selects the stored deadlines and reconciles the F08 balances with the seller", () => {
+  const adminData = fs.readFileSync(path.join(ROOT, "src/lib/financials/admin-data.ts"), "utf8");
+  assert.match(adminData, /\.from\("orders"\)\s*\.select\(\s*"[^"\n]*protection_expires_at/);
+  const orders = Array.from({ length: 5 }, (_, i) => ({
+    id: `f08-${i}`, order_code: `F08-${i}`, status: "completed", subtotal_sen: 1500,
+    commission_sen: 30, seller_net_sen: 1470, fpx_fee_sen: 100, total_paid_sen: 1600,
+    paid_at: "2026-11-21T16:00:00Z", created_at: "2026-11-21T15:00:00Z",
+    completed_at: i === 0 ? "2026-11-22T00:00:00Z" : "2026-11-25T00:00:00Z",
+    protection_expires_at: i === 0 ? "2026-11-29T00:00:00Z" : "2026-11-28T00:00:00Z",
+  }));
+  const payments = orders.map((order) => ({ order_id: order.id, status: "paid", verified_at: order.paid_at, amount_sen: 1600 }));
+  const now = new Date("2026-11-26T00:00:00Z");
+  const admin = computePlatformFinancialReconciliation({
+    checkoutSessions: [], legacyPayments: payments, orders, disputes: [], refunds: [], payouts: [], nowMs: +now,
+  });
+  const seller = computeSellerFinancials({ orders, orderItems: [], payments, payoutRequests: [], disputes: [], range: "7d", now });
+  assert.equal(admin.availableSellerLiabilitiesSen, 0);
+  assert.equal(admin.protectionReserveSen, 7350);
+  assert.equal(admin.availableSellerLiabilitiesSen, seller.availableForPayoutSen);
+  assert.equal(admin.protectionReserveSen, seller.protectionReserveSen);
+
+  orders[0].dispute_settled_at = now.toISOString();
+  const pending = [{ order_id: orders[1].id, status: "resolved", refund_execution_status: "pending_execution" }];
+  const afterAdmin = computePlatformFinancialReconciliation({
+    checkoutSessions: [], legacyPayments: payments, orders, disputes: pending, refunds: [], payouts: [], nowMs: +now,
+  });
+  const afterSeller = computeSellerFinancials({ orders, orderItems: [], payments, payoutRequests: [], disputes: pending, range: "7d", now });
+  assert.equal(afterAdmin.availableSellerLiabilitiesSen, 1470);
+  assert.equal(afterAdmin.protectionReserveSen, 4410);
+  assert.equal(afterAdmin.frozenEarningsSen, 1470);
+  assert.equal(afterAdmin.availableSellerLiabilitiesSen, afterSeller.availableForPayoutSen);
+  assert.equal(afterAdmin.protectionReserveSen, afterSeller.protectionReserveSen);
+  assert.equal(afterAdmin.frozenEarningsSen, afterSeller.frozenDisputeSen);
+});
+
+test("F08C: both refund completion paths read the saved reference and update the card before refresh", () => {
+  const panel = fs.readFileSync(path.join(ROOT, "src/components/admin/AdminFinancialsClient.tsx"), "utf8");
+  const refundAction = ACTIONS_SRC.slice(ACTIONS_SRC.indexOf("export async function adminExecuteRefundAction"),
+    ACTIONS_SRC.indexOf("export async function adminRunSafeRecoveryAction"));
+  assert.match(refundAction, /from\("order_refunds"\)\s*\.select\("status,refund_ref,completed_at"\)/);
+  assert.match(refundAction, /if \(row\.action === "already_succeeded"\)[\s\S]*?refund: await readSucceededRefund\(\)/);
+  assert.match(refundAction, /finalize_order_refund_atomic[\s\S]*?const refund = await readSucceededRefund\(\);\s*if \(refund\)/);
+  assert.match(panel, /if \(refund\) setConfirmedRefunds/);
+  assert.match(panel, /confirmedRefunds\[row\.id\][\s\S]*?\{r\.refundRef\}[\s\S]*?r\.status !== "succeeded"[\s\S]*?Execute Simulated Refund/);
+});
+
 // -----------------------------------------------------------------------------
 // 1. P0.1 — Legacy Dispute Resolution RPC Removal & Unambiguous Caller
 // -----------------------------------------------------------------------------
-test("P0.1: legacy 4-param admin_resolve_order_dispute_atomic is dropped and callers use 6-param RPC", () => {
+test("P0.1 and FOD07-H: obsolete resolver signatures are retired and callers authorize administrative completion", () => {
   assert.match(
     SQL,
     /DROP FUNCTION IF EXISTS public\.admin_resolve_order_dispute_atomic\(uuid,\s*text,\s*integer,\s*text\)/i
@@ -64,8 +127,9 @@ test("P0.1: legacy 4-param admin_resolve_order_dispute_atomic is dropped and cal
     SQL.match(/CREATE OR REPLACE FUNCTION public\.admin_resolve_order_dispute_atomic\(/g) ?? [];
   assert.equal(createMatches.length, 1);
   assert.match(SQL, /p_return_required boolean DEFAULT false/);
-  assert.match(DISPUTE_ACTIONS_SRC, /p_return_required:/);
-  assert.match(DISPUTE_ACTIONS_SRC, /p_return_instructions:/);
+  assert.doesNotMatch(DISPUTE_ACTIONS_SRC, /p_return_required:|p_return_instructions:/);
+  assert.match(DISPUTE_ACTIONS_SRC, /p_authorize_completion:/);
+  assert.match(DISPUTE_ACTIONS_SRC, /p_fulfilment_verified:/);
 });
 
 // -----------------------------------------------------------------------------
@@ -949,4 +1013,230 @@ test("F06/H04: mixed 72h/168h protection_expires_at, exact release boundary, fal
   assert.equal(after168Fin.availableForPayoutSen, 4410);
   assert.equal(after168Fin.protectionReserveSen, 0);
   assert.equal(after168Fin.nextProtectionReleaseAt, null);
+});
+
+test("AD10/AD10-B: strict verification across unified, legacy, contradictory statuses, missing timestamps, uncertain payments, Overview, and CSV", () => {
+  // 1. Unified verified paid requires status=paid AND payment_status=paid AND paid_at
+  assert.deepEqual(
+    resolvePaymentDisplayAmounts({
+      source: "unified_checkout",
+      checkoutTotalSen: 2600,
+      status: "paid",
+      paymentStatus: "paid",
+      paidAt: "2026-11-28T09:00:00Z",
+    }),
+    { checkoutTotalSen: 2600, amountPaidSen: 2600, verificationState: "verified" }
+  );
+
+  // 2. Contradictory unified statuses / missing paid_at => Pending verification (amountPaidSen: null, never RM0.00 or verified)
+  for (const contradictory of [
+    { status: "paid", paymentStatus: "pending", paidAt: "2026-11-28T09:00:00Z" },
+    { status: "paid", paymentStatus: "paid", paidAt: null },
+    { status: "cancelled", paymentStatus: "paid", paidAt: "2026-11-28T09:00:00Z" },
+    { status: "expired", paymentStatus: "expired", paidAt: "2026-11-28T09:00:00Z" },
+    { status: "late_payment_review", paymentStatus: "late_payment_review", paidAt: null },
+    { status: "pending", paymentStatus: "reconciliation_required", paidAt: null },
+  ]) {
+    assert.deepEqual(
+      resolvePaymentDisplayAmounts({
+        source: "unified_checkout",
+        checkoutTotalSen: 2600,
+        ...contradictory,
+      }),
+      { checkoutTotalSen: 2600, amountPaidSen: null, verificationState: "review_required" }
+    );
+  }
+
+  // 3. Cleanly unverified unified payments => amountPaidSen = 0
+  for (const status of ["cancelled", "expired", "pending", "failed"]) {
+    assert.deepEqual(
+      resolvePaymentDisplayAmounts({
+        source: "unified_checkout",
+        checkoutTotalSen: 2600,
+        status,
+        paymentStatus: status,
+        paidAt: null,
+      }),
+      { checkoutTotalSen: 2600, amountPaidSen: 0, verificationState: "unverified" }
+    );
+  }
+
+  // 4. Legacy payment requires standalone order + status=paid + verified_at + order.paid_at
+  assert.deepEqual(
+    resolvePaymentDisplayAmounts({
+      source: "legacy_order",
+      checkoutTotalSen: 1500,
+      status: "paid",
+      verifiedAt: null,
+      orderPaidAt: "2026-11-28T09:00:00Z",
+      orderCheckoutSessionId: null,
+    }),
+    { checkoutTotalSen: 1500, amountPaidSen: null, verificationState: "review_required" }
+  );
+  assert.deepEqual(
+    resolvePaymentDisplayAmounts({
+      source: "legacy_order",
+      checkoutTotalSen: 1500,
+      status: "paid",
+      verifiedAt: "2026-11-28T09:00:00Z",
+      orderPaidAt: null,
+      orderCheckoutSessionId: null,
+    }),
+    { checkoutTotalSen: 1500, amountPaidSen: null, verificationState: "review_required" }
+  );
+  assert.deepEqual(
+    resolvePaymentDisplayAmounts({
+      source: "legacy_order",
+      checkoutTotalSen: 1500,
+      status: "paid",
+      verifiedAt: "2026-11-28T09:00:00Z",
+      orderPaidAt: "2026-11-28T09:00:00Z",
+      orderCheckoutSessionId: null,
+    }),
+    { checkoutTotalSen: 1500, amountPaidSen: 1500, verificationState: "verified" }
+  );
+
+  // 5. Financial Overview uses the exact same strict rule (contradictory/missing-timestamp rows excluded from verified collections)
+  const overview = computePlatformFinancialReconciliation({
+    checkoutSessions: [
+      {
+        id: "cs-ok",
+        checkout_code: "CHK-OK",
+        combined_subtotal_sen: 2500,
+        fpx_fee_sen: 100,
+        total_paid_sen: 2600,
+        status: "paid",
+        payment_status: "paid",
+        transaction_ref: "TP-OK",
+        paid_at: "2026-11-28T09:00:00Z",
+      },
+      {
+        id: "cs-contradictory",
+        checkout_code: "CHK-BAD",
+        combined_subtotal_sen: 5000,
+        fpx_fee_sen: 100,
+        total_paid_sen: 5100,
+        status: "paid",
+        payment_status: "pending",
+        transaction_ref: null,
+        paid_at: null,
+      },
+    ],
+    legacyPayments: [],
+    orders: [],
+    disputes: [],
+    refunds: [],
+    payouts: [],
+  });
+  assert.equal(overview.totalVerifiedCollectionsSen, 2600);
+  assert.equal(overview.fpxFeesCollectedSen, 100);
+
+  // 6. CSV emits empty Amount Paid (RM) with explicit note for uncertain payments and 0.00 for unverified
+  const csv = buildSanitizedFinancialCsv([
+    {
+      type: "payment",
+      reference: "N/A",
+      orderOrCheckoutCode: "CHK-2611-CANCEL",
+      status: "cancelled",
+      amountRm: "0.00",
+      checkoutTotalRm: "26.00",
+      amountPaidRm: "0.00",
+      intendedFpxFeeRm: "1.00",
+      verificationNote: "Unverified (not collected)",
+      maskedDestination: "ToyyibPay Sandbox FPX",
+      simulationMode: "sandbox",
+      timestamp: "2026-11-28T09:00:00Z",
+    },
+    {
+      type: "payment",
+      reference: "TP-REVIEW",
+      orderOrCheckoutCode: "CHK-2611-REV",
+      status: "late_payment_review",
+      amountRm: "",
+      checkoutTotalRm: "26.00",
+      amountPaidRm: "",
+      intendedFpxFeeRm: "1.00",
+      verificationNote: "Pending verification — reconciliation required",
+      maskedDestination: "ToyyibPay Sandbox FPX",
+      simulationMode: "sandbox",
+      timestamp: "2026-11-28T09:00:00Z",
+    },
+  ]);
+  assert.match(csv, /Checkout Total \(RM\),Amount Paid \(RM\),Intended FPX Fee \(RM\),Verification Note/);
+  assert.match(csv, /CHK-2611-CANCEL,cancelled,26\.00,0\.00,1\.00,Unverified \(not collected\)/);
+  assert.match(csv, /CHK-2611-REV,late_payment_review,26\.00,,1\.00,Pending verification — reconciliation required/);
+});
+
+test("AD10–AD12: page-specific Payments, Refunds, and Withdrawals CSV builders with MYT timestamps and CSV sanitization", () => {
+  const ts = formatCsvMytTimestamp("2026-11-28T09:00:00Z");
+  assert.match(ts, /28 Nov 2026.*MYT/);
+
+  const paymentsCsv = buildPaymentsCsv([
+    {
+      referenceCode: "CHK-2611-001",
+      source: "Unified Checkout",
+      subtotalRm: "25.00",
+      intendedFpxFeeRm: "1.00",
+      checkoutTotalRm: "26.00",
+      amountPaidRm: "26.00",
+      status: "paid",
+      verificationNote: "Verified",
+      gatewayRef: "TP-123",
+      timestampMyt: ts,
+    },
+    {
+      referenceCode: "CHK-2611-002",
+      source: "Unified Checkout",
+      subtotalRm: "25.00",
+      intendedFpxFeeRm: "1.00",
+      checkoutTotalRm: "26.00",
+      amountPaidRm: "",
+      status: "late_payment_review",
+      verificationNote: "Pending verification — reconciliation required",
+      gatewayRef: "TP-124",
+      timestampMyt: ts,
+    },
+  ]);
+  assert.match(
+    paymentsCsv,
+    /^Checkout \/ Order,Source,Subtotal \(RM\),Intended FPX Fee \(RM\),Checkout Total \(RM\),Amount Paid \(RM\),Status,Verification Note,Gateway Ref,Timestamp \(MYT\)/
+  );
+  assert.match(paymentsCsv, /CHK-2611-002,Unified Checkout,25\.00,1\.00,26\.00,,late_payment_review/);
+
+  const refundsCsv = buildRefundsCsv([
+    {
+      refundCode: "RFD-2611-001",
+      orderCode: "BU-2611-001",
+      refundType: "full",
+      refundAmountRm: "20.00",
+      commissionReversalRm: "0.40",
+      sellerDeductionRm: "19.60",
+      status: "succeeded",
+      simulatedRef: "SIM-RFD-001",
+      timestampMyt: ts,
+    },
+  ]);
+  assert.match(
+    refundsCsv,
+    /^Refund Reference,Order Reference,Refund Type,Refund Amount \(RM\),Commission Reversal \(RM\),Seller Deduction \(RM\),Status,Simulated Reference,Timestamp \(MYT\)/
+  );
+  assert.match(refundsCsv, /RFD-2611-001,BU-2611-001,full,20\.00,0\.40,19\.60,succeeded,SIM-RFD-001/);
+
+  const withdrawalsCsv = buildWithdrawalsCsv([
+    {
+      withdrawalCode: "WDR-2611-001",
+      sellerName: "=CMD|Seller",
+      maskedBankDetails: "Maybank · ****5678",
+      withdrawalAmountRm: "50.00",
+      status: "paid",
+      simulatedTransferRef: "SIM-TRF-001",
+      timestampMyt: ts,
+    },
+  ]);
+  assert.match(
+    withdrawalsCsv,
+    /^Withdrawal Reference,Seller,Masked Bank Details,Withdrawal Amount \(RM\),Status,Simulated Transfer Reference,Timestamp \(MYT\)/
+  );
+  // Formula injection neutralized and bank account stays masked
+  assert.match(withdrawalsCsv, /WDR-2611-001,'=CMD\|Seller,Maybank · \*\*\*\*5678,50\.00,paid,SIM-TRF-001/);
 });

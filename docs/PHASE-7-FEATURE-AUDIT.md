@@ -40,7 +40,7 @@ Items surfaced directly from live Gate C browser walkthroughs (Passes 1–6) to 
 1. **`/services` Request Modal Error Placement:** Render blocked/validation error banners inside the open service request modal rather than behind the backdrop (spotted in Pass 2 Scenario O).
 2. **`/sell` Student Service Mode Selector:** Expose explicit `In Person` / `Remote` / `Both` selector and `Accepting Requests` toggle during initial service creation on `/sell` (currently defaults cleanly to `In Person` on create).
 3. **`/free-items` Claim Quantity & Note Dialog:** Open a lightweight modal before submitting `Claim Free Item` when quantity > 1 so members can pick desired units and add a campus pickup note (currently submits qty 1 directly for fast 1-click UX).
-4. **`/admin` Inline Moderation Reason Inputs & Dispute Return Toggle:** Allow admins to enter custom moderation reasons directly in the Reports/Users action rows (replacing default presets) and optionally pre-select `Require Physical Return` inside the Dispute resolution form in addition to the Refunds & Returns tab.
+4. **`/admin` Inline Moderation Reasons:** Allow admins to enter custom moderation reasons directly in the Reports and Users action rows. FOD07-H supersedes the earlier refund return proposal.
 5. **App-Wide Visual Polish & Micro-Interactions:** Unified skeleton loaders, subtle transitions/hover polish, empty-state illustrations, and final Campus Pop typographic spacing consistency across desktop and mobile.
 
 ---

@@ -1,17 +1,21 @@
 import type { Metadata } from "next";
 import { CheckCircle2 } from "lucide-react";
 import { SellerGate } from "@/components/seller/SellerGate";
-import { SellerNav } from "@/components/seller/SellerNav";
-import { StorefrontForm } from "@/components/seller/StorefrontForm";
+import {
+  StorefrontForm,
+  type StorefrontPreviewListing,
+} from "@/components/seller/StorefrontForm";
 import { getSellerHubData } from "@/lib/seller/data";
+import { getEffectiveListingStatus } from "@/lib/seller/listings-filter";
 import { evaluateSellerEligibility } from "@/lib/seller/validation";
 import { getSessionSummary } from "@/lib/supabase/server";
 
 export const metadata: Metadata = {
-  title: "Storefront Settings",
-  description:
-    "Create or edit your UMS campus storefront name, description, logo, and public preview.",
+  title: "Storefront",
+  description: "Customize your public UMS shop profile and availability.",
 };
+
+export const dynamic = "force-dynamic";
 
 interface StorefrontPageProps {
   searchParams: Promise<{ initialized?: string }>;
@@ -30,6 +34,7 @@ export default async function SellerStorefrontPage({
     );
   }
 
+  const sellerId = session.profile?.id ?? "";
   const hub = await getSellerHubData(session);
   const fallbackName =
     session.profile?.display_name ||
@@ -37,52 +42,59 @@ export default async function SellerStorefrontPage({
     session.email?.split("@")[0] ||
     "Campus Storefront";
 
+  // Representative up to 3 actual published listings for the live editor preview
+  const previewListings: StorefrontPreviewListing[] = hub.listings
+    .filter((l) => l.status === "published")
+    .slice(0, 3)
+    .map((l) => {
+      const eff = getEffectiveListingStatus(l);
+      const isService = l.kind === "service";
+      let availabilityText = eff.label;
+      if (!isService && eff.isAvailable && !l.isFood) {
+        availabilityText = `${l.availableStock} in stock`;
+      }
+      return {
+        id: l.id,
+        title: l.title,
+        imageUrl: l.imageUrl,
+        priceSen: l.minPriceSen ?? l.priceSen,
+        hasPriceRange:
+          Boolean(l.hasVariants) &&
+          typeof l.minPriceSen === "number" &&
+          typeof l.maxPriceSen === "number" &&
+          l.maxPriceSen > l.minPriceSen,
+        isService,
+        availabilityText,
+      };
+    });
+
   return (
-    <div className="bg-white">
-      <div className="bori-container py-6 lg:py-8">
-        <div>
-          <h1 className="text-3xl font-extrabold italic tracking-[-0.02em] text-[#111018] sm:text-[36px]">
-            My{" "}
-            <span className="inline-block bg-[#00A3A6] px-3 py-0.5 text-white hero-marketplace-slab">
-              Storefront
-            </span>
-          </h1>
-          <p className="mt-1.5 text-sm text-[#555062]">
-            Customize how your campus shop appears to UMS buyers.
-          </p>
+    <div className="space-y-4">
+      {params.initialized === "1" ? (
+        <div
+          role="status"
+          className="flex items-center gap-2 rounded-[16px] border border-[#A6F4C5] bg-[#ECFDF3] px-4 py-3 text-[13px] font-semibold text-[#027A48]"
+        >
+          <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>
+            Your campus storefront has been initialized! Customize your name,
+            bio, and branding below.
+          </span>
         </div>
+      ) : null}
 
-        <div className="mt-5">
-          <SellerNav newOrderCount={hub.newOrderCount} />
-        </div>
-
-        {params.initialized === "1" ? (
-          <div
-            role="status"
-            className="mt-5 flex items-center gap-2 rounded-xl border border-[#00A3A6]/40 bg-[#EDFAF9] px-4 py-3 text-sm font-semibold text-[#007D80]"
-          >
-            <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>
-              Your campus storefront has been initialized! Customize your name,
-              bio, and logo below.
-            </span>
-          </div>
-        ) : null}
-
-        <div className="mt-6">
-          <StorefrontForm
-            initialShopName={hub.storefront?.shopName || fallbackName}
-            initialDescription={hub.storefront?.description || ""}
-            initialLogoUrl={hub.storefront?.logoUrl ?? null}
-            initialBannerUrl={hub.storefront?.bannerUrl ?? null}
-            initialBusinessInfo={hub.storefront?.businessInfo ?? ""}
-            initialIsOpen={hub.storefront?.isOpen ?? true}
-            faculty={session.profile?.faculty ?? null}
-            publishedCount={hub.counts.published}
-            isNewStorefront={!hub.storefront}
-          />
-        </div>
-      </div>
+      <StorefrontForm
+        sellerId={sellerId}
+        initialShopName={hub.storefront?.shopName || fallbackName}
+        initialDescription={hub.storefront?.description || ""}
+        initialLogoUrl={hub.storefront?.logoUrl ?? null}
+        initialBannerUrl={hub.storefront?.bannerUrl ?? null}
+        initialBusinessInfo={hub.storefront?.businessInfo ?? ""}
+        initialIsOpen={hub.storefront?.isOpen ?? true}
+        faculty={session.profile?.faculty ?? null}
+        publishedCount={hub.counts.published}
+        previewListings={previewListings}
+      />
     </div>
   );
 }

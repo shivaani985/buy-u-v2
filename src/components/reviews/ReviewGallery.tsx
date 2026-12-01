@@ -8,9 +8,10 @@ import type { ReviewMediaAttachment } from "@/lib/reviews/presentation";
 interface ReviewGalleryProps {
   media: ReviewMediaAttachment[];
   compact?: boolean;
+  eager?: boolean;
 }
 
-export function ReviewGallery({ media, compact = false }: ReviewGalleryProps) {
+export function ReviewGallery({ media, compact = false, eager = false }: ReviewGalleryProps) {
   const images = media.filter((m) => m.kind === "image");
   const video = media.find((m) => m.kind === "video") ?? null;
 
@@ -64,7 +65,7 @@ export function ReviewGallery({ media, compact = false }: ReviewGalleryProps) {
             <img
               src={img.url}
               alt={`Review photo ${idx + 1}`}
-              loading="lazy"
+              loading={eager ? "eager" : "lazy"}
               className="h-full w-full object-cover transition-transform duration-150 group-hover:scale-105"
             />
           </button>

@@ -186,7 +186,7 @@ export async function updateCartItemQuantityAction(input: {
 
   const message =
     check.priceChanged && check.previousPriceSen !== null
-      ? `Quantity updated to ${check.nextQuantity}. Price changed from ${formatSenToRm(check.previousPriceSen)} to ${formatSenToRm(check.unitPriceSen)}.`
+      ? `Quantity updated to ${check.nextQuantity}. Price updated by seller from ${formatSenToRm(check.previousPriceSen)} to ${formatSenToRm(check.unitPriceSen)}.`
       : `Quantity updated to ${check.nextQuantity}.`;
 
   return {

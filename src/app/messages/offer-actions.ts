@@ -262,7 +262,6 @@ export async function createOfferAction(input: {
   const mapped = mapRawOffer(inserted as RawOfferRow, variantLabel, undefined, listing.title);
   const senderDisplayName =
     session.profile?.display_name?.trim() ||
-    session.profile?.full_name?.trim() ||
     "UMS Buyer";
 
   await Promise.allSettled([
@@ -275,6 +274,7 @@ export async function createOfferAction(input: {
       conversationId,
       senderDisplayName,
       previewText: `Offered ${formatSenToRm(mapped.offerPriceSen)} for ${listing.title}`,
+      dedupeKey: `offer-proposed-${mapped.id}`,
     }),
   ]);
 
@@ -408,7 +408,6 @@ export async function declineOfferAction(
   const recipientUserId = getOfferProposerId(mapped);
   const actorDisplayName =
     session.profile?.display_name?.trim() ||
-    session.profile?.full_name?.trim() ||
     "UMS Member";
 
   await Promise.allSettled([
@@ -417,6 +416,7 @@ export async function declineOfferAction(
       conversationId: mapped.conversationId,
       senderDisplayName: actorDisplayName,
       previewText: `Declined your ${formatSenToRm(mapped.offerPriceSen)} ${mapped.parentOfferId ? "counter offer" : "offer"}`,
+      dedupeKey: `offer-declined-${mapped.id}`,
     }),
   ]);
 
@@ -631,7 +631,6 @@ export async function acceptOfferAction(
   const recipientUserId = getOfferProposerId(mapped);
   const actorDisplayName =
     session.profile?.display_name?.trim() ||
-    session.profile?.full_name?.trim() ||
     "UMS Member";
   const isCounter = Boolean(mapped.parentOfferId);
 
@@ -643,6 +642,7 @@ export async function acceptOfferAction(
       previewText: isCounter
         ? `Accepted your ${formatSenToRm(mapped.offerPriceSen)} counter offer (30 min hold)`
         : `Accepted your ${formatSenToRm(mapped.offerPriceSen)} offer (reserved for 30 min)`,
+      dedupeKey: `offer-accepted-${mapped.id}`,
     }),
   ]);
 
@@ -791,7 +791,6 @@ export async function counterOfferAction(input: {
       : mapped.buyerId;
   const actorDisplayName =
     session.profile?.display_name?.trim() ||
-    session.profile?.full_name?.trim() ||
     "UMS Member";
 
   await Promise.allSettled([
@@ -800,6 +799,7 @@ export async function counterOfferAction(input: {
       conversationId: mapped.conversationId,
       senderDisplayName: actorDisplayName,
       previewText: `Counter-offered ${formatSenToRm(mapped.offerPriceSen)} for ${ctx.listingTitle}`,
+      dedupeKey: `offer-proposed-${mapped.id}`,
     }),
   ]);
 
