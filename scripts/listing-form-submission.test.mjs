@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import ts from "typescript";
 import { readFoodForm } from "../src/lib/food.ts";
 import { validateListingEditInput } from "../src/lib/seller/listing-edit.ts";
 import { validateListingInput } from "../src/lib/seller/validation.ts";
@@ -64,20 +65,73 @@ test("a corrected resubmission keeps the original listing payload and requires p
   assert.match(readFoodForm(form, true, true).error, /packaged food acknowledgment/i);
 });
 
-test("both listing forms use the submitter snapshot without an automatic reset", () => {
-  const read = (name) => readFileSync(new URL(`../${name}`, import.meta.url), "utf8");
+test("both listing forms use the submitter snapshot without an automatic reset", async () => {
+  const read = (name) => readFileSync(new URL("../" + name, import.meta.url), "utf8");
   for (const name of ["SellListingForm", "EditListingForm"]) {
-    const component = read(`src/components/seller/${name}.tsx`);
-    assert.match(component, /onSubmit=\{\(event\) => submit\(event,/);
+    const component = read("src/components/seller/" + name + ".tsx");
+    assert.match(component, /onSubmit=\{\s*\(event\)\s*=>\s*submit\(event\s*,/);
     assert.doesNotMatch(component, /<form\s+action=/);
   }
-  const hook = read("src/components/seller/useListingSubmission.ts");
-  assert.match(hook, /preventDefault\(\)[\s\S]*?if \(submitting\.current\) return/);
-  assert.match(hook, /new FormData\(event\.currentTarget, \(event\.nativeEvent as SubmitEvent\)\.submitter\)/);
-  assert.match(hook, /keepLocked = lockAfterSuccess && result\.status === "success"/);
-  assert.match(read("src/components/seller/SellListingForm.tsx"), /useListingSubmission\(createListingAction, true\)/);
+  assert.match(read("src/components/seller/SellListingForm.tsx"), /useListingSubmission\(\s*createListingAction\s*,\s*true\s*\)/);
+  assert.match(read("src/components/seller/EditListingForm.tsx"), /useListingSubmission\(\s*updateListingAction\s*\)/);
   const actions = read("src/app/seller/actions.ts");
-  assert.match(actions, /\.from\("collection_areas"\)\.select\("id"\)\s*\.eq\("id", areaId\)\.eq\("active", true\)/);
+  assert.match(actions, /\.from\("collection_areas"\)\s*\.select\("id"\)\s*\.eq\("id", areaId\)\.eq\("active", true\)/);
+
+  const { outputText } = ts.transpileModule(read("src/components/seller/useListingSubmission.ts"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  });
+  const exports = {};
+  const hooks = { useState: (initial) => [initial, () => {}], useRef: (current) => ({ current }) };
+  class DOMFormData extends FormData {
+    constructor(form, submitter) {
+      super();
+      for (const [name, value] of form) this.append(name, value);
+      if (submitter?.name) this.append(submitter.name, submitter.value);
+    }
+  }
+  new Function("exports", "require", "FormData", outputText)(exports, (id) => {
+    assert.equal(id, "react");
+    return hooks;
+  }, DOMFormData);
+
+  for (const create of [true, false]) {
+    const form = listingForm("business", "pre_order");
+    form.delete("intent");
+    const original = [...form];
+    const calls = [];
+    let prevented = 0;
+    let finish;
+    const { submit } = exports.useListingSubmission(async (_state, data) => {
+      calls.push(data);
+      if (calls.length === 1) return new Promise((resolve) => { finish = resolve; });
+      return { status: "success" };
+    }, create);
+    const event = (submitter) => ({
+      currentTarget: form,
+      nativeEvent: { submitter },
+      preventDefault() { prevented++; },
+    });
+    const prepare = (data) => data.set("prepared", "yes");
+    const intent = create ? "draft" : "archived";
+    const first = submit(event({ name: "intent", value: intent }), prepare);
+    await submit(event(null), prepare);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].get("intent"), intent);
+    assert.equal(calls[0].get("prepared"), "yes");
+    assert.deepEqual([...form], original);
+    finish({ status: "error", message: "try again" });
+    await first;
+
+    await submit(event(create ? { name: "intent", value: "published" } : null), prepare);
+    assert.equal(calls.length, 2);
+    assert.equal(calls[1].get("intent"), create ? "published" : null);
+    for (const [name, value] of original) assert.equal(calls[1].get(name), value);
+    assert.deepEqual([...form], original);
+
+    await submit(event(null), prepare);
+    assert.equal(calls.length, create ? 2 : 3);
+    assert.equal(prevented, 4);
+  }
 });
 
 test("the edit form's default submitter preserves the listing status", () => {

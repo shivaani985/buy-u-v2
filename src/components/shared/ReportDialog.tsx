@@ -43,8 +43,17 @@ const TARGET_META: Record<
 const MIN_EXPLANATION_CHARS = 10;
 const MAX_EXPLANATION_CHARS = 1500;
 
-export function ReportDialog({
-  open,
+export function ReportDialog(props: ReportDialogProps) {
+  if (!props.open) return null;
+  return (
+    <OpenReportDialog
+      key={JSON.stringify([props.targetKind, props.targetId])}
+      {...props}
+    />
+  );
+}
+
+function OpenReportDialog({
   targetKind,
   targetId,
   targetLabel,
@@ -67,20 +76,8 @@ export function ReportDialog({
     message: string;
   } | null>(null);
 
-  // Reset local form state whenever dialog opens for a target
-  useEffect(() => {
-    if (!open) return;
-    setReason(REPORT_REASONS[0]);
-    setExplanation("");
-    setError(null);
-    setSubmitted(null);
-    setBusy(false);
-    pendingRef.current = false;
-  }, [open, targetId, targetKind]);
-
   // Focus management & Escape to close
   useEffect(() => {
-    if (!open) return;
     if (submitted) {
       doneRef.current?.focus();
     } else {
@@ -94,9 +91,7 @@ export function ReportDialog({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, busy, submitted, onClose]);
-
-  if (!open) return null;
+  }, [busy, submitted, onClose]);
 
   const meta = TARGET_META[targetKind];
   const trimmedLength = explanation.trim().length;

@@ -55,21 +55,18 @@ export function SiteHeader({
   const menuRef = useRef<HTMLDivElement>(null);
 
   const isHomeRoute = pathname === "/";
+  const hideNavbarSearch = isHomeRoute && heroSearchVisible;
 
   // Hide duplicate navbar search while the Homepage hero search is in viewport
   useEffect(() => {
-    if (!isHomeRoute) {
-      setHeroSearchVisible(false);
-      return;
-    }
+    if (!isHomeRoute) return;
 
     const target = document.getElementById("home-hero-search");
     if (!target || typeof IntersectionObserver === "undefined") {
-      setHeroSearchVisible(false);
-      return;
+      const frame = requestAnimationFrame(() => setHeroSearchVisible(false));
+      return () => cancelAnimationFrame(frame);
     }
 
-    setHeroSearchVisible(true);
     const observer = new IntersectionObserver(
       (entries) => {
         const entry = entries[0];
@@ -423,16 +420,16 @@ export function SiteHeader({
             onSubmit={handleSearchSubmit}
             role="search"
             aria-label="Search campus marketplace"
-            aria-hidden={isHomeRoute && heroSearchVisible}
+            aria-hidden={hideNavbarSearch}
             className={`flex h-10 min-w-[160px] w-full max-w-[380px] items-center rounded-full border border-transparent bg-[#F0EEF3] px-3.5 transition-[opacity,transform,border-color,background-color] duration-200 ease-out focus-within:border-[#4E2A84]/35 focus-within:bg-white focus-within:shadow-[0_0_0_3px_rgba(78,42,132,0.08)] ${
-              isHomeRoute && heroSearchVisible
+              hideNavbarSearch
                 ? "pointer-events-none scale-[0.98] opacity-0"
                 : "scale-100 opacity-100"
             }`}
           >
             <button
               type="submit"
-              tabIndex={isHomeRoute && heroSearchVisible ? -1 : 0}
+              tabIndex={hideNavbarSearch ? -1 : 0}
               aria-label="Submit search"
               className="mr-2 flex shrink-0 cursor-pointer items-center justify-center text-[#5A5568] transition-colors hover:text-[#4E2A84]"
             >
@@ -444,7 +441,7 @@ export function SiteHeader({
             <input
               id="header-search"
               type="search"
-              tabIndex={isHomeRoute && heroSearchVisible ? -1 : 0}
+              tabIndex={hideNavbarSearch ? -1 : 0}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search for items, services, or student businesses..."
@@ -453,7 +450,7 @@ export function SiteHeader({
             {searchQuery ? (
               <button
                 type="button"
-                tabIndex={isHomeRoute && heroSearchVisible ? -1 : 0}
+                tabIndex={hideNavbarSearch ? -1 : 0}
                 onClick={() => setSearchQuery("")}
                 aria-label="Clear search"
                 className="ml-1 flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full text-[#6B6779] hover:bg-[#E2E0EB] hover:text-[#14121A]"
@@ -463,7 +460,7 @@ export function SiteHeader({
             ) : null}
           </form>
 
-          {isHomeRoute && heroSearchVisible ? (
+          {hideNavbarSearch ? (
             <button
               type="button"
               onClick={handleFocusHeroSearch}

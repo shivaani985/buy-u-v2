@@ -7,6 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
 import * as validations from "../src/lib/disputes/validation.ts";
 import * as pagination from "../src/lib/orders/read.ts";
+import * as adminPagination from "../src/lib/admin/pagination.ts";
 import * as media from "../src/lib/orders/service-attachments.ts";
 
 const require = createRequire(import.meta.url);
@@ -98,7 +99,8 @@ test("seller retrieval includes older cases, paginates, isolates ownership and r
     };
   } };
   const { getSellerDisputesData } = load("src/lib/disputes/data.ts", {
-    "@/lib/orders/read": pagination, "@/lib/disputes/validation": validations,
+    "@/lib/orders/read": pagination, "@/lib/admin/pagination": adminPagination,
+    "@/lib/disputes/validation": validations,
     "@/lib/orders/item-context": { loadOrderItemMediaContext: () => ({}), resolveOrderItemImageWithContext: () => null },
     "@/lib/seller/validation": { evaluateSellerEligibility: () => ({ eligible: true }) },
     "@/lib/supabase/env": { getPublicSupabaseEnv: () => ({ url: "fixture" }) },

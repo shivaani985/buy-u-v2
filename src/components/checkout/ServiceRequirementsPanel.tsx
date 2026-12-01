@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   CheckCircle2,
@@ -68,9 +68,12 @@ export function ServiceRequirementsPanel({
   const [pickerError, setPickerError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const entriesRef = useRef<AttachmentUploadEntry[]>(entries);
-  entriesRef.current = entries;
   const onChangeRef = useRef(onChange);
-  onChangeRef.current = onChange;
+
+  useLayoutEffect(() => {
+    entriesRef.current = entries;
+    onChangeRef.current = onChange;
+  }, [entries, onChange]);
 
   useEffect(() => {
     onChangeRef.current({

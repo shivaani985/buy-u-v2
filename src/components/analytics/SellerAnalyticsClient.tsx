@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -1263,8 +1264,11 @@ export function SellerAnalyticsClient({
                       <td className="py-3 pr-3 pl-5">
                         <div className="flex items-center gap-3">
                           {row.imageUrl ? (
-                            <img
+                            <Image
                               src={row.imageUrl}
+                              width={36}
+                              height={36}
+                              unoptimized
                               alt=""
                               loading="lazy"
                               className="h-9 w-9 shrink-0 rounded-lg border border-[#ECEAF2] object-cover"

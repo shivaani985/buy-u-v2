@@ -5,6 +5,7 @@ import {
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type ChangeEvent,
   type FormEvent,
   type ReactNode,
@@ -103,6 +104,16 @@ const NAV_ITEMS: Array<{
   { id: "interests", label: "My Interests", icon: Heart },
   { id: "blocked", label: "Blocked Members", icon: Ban },
 ];
+
+function subscribeToAccountHash(onChange: () => void) {
+  window.addEventListener("hashchange", onChange);
+  return () => window.removeEventListener("hashchange", onChange);
+}
+
+function getAccountSection(): AccountSectionId {
+  const hash = window.location.hash.slice(1);
+  return NAV_ITEMS.find((item) => item.id === hash)?.id ?? "profile";
+}
 
 const inputClass =
   "w-full rounded-xl border border-[#DFDCE8] bg-white px-3.5 py-2.5 text-sm text-[#14121A] placeholder:text-[#8E899E] transition-colors focus:border-[#4E2A84] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#4E2A84]/25 disabled:bg-[#F7F7F9] disabled:text-[#6B6779]";
@@ -221,22 +232,11 @@ export function MyAccountWorkspace({
   signOutSlot,
 }: AccountWorkspaceProps) {
   const router = useRouter();
-  const [activeSection, setActiveSection] = useState<AccountSectionId>("profile");
-
-  // Sync section with URL hash on initial load (e.g. /account#security)
-  useEffect(() => {
-    const hash = window.location.hash.replace("#", "") as AccountSectionId;
-    if (NAV_ITEMS.some((item) => item.id === hash)) {
-      setActiveSection(hash);
-    }
-  }, []);
-
-  function selectSection(id: AccountSectionId) {
-    setActiveSection(id);
-    if (typeof window !== "undefined") {
-      window.history.replaceState(null, "", `#${id}`);
-    }
-  }
+  const activeSection = useSyncExternalStore<AccountSectionId>(
+    subscribeToAccountHash,
+    getAccountSection,
+    () => "profile"
+  );
 
   // --- Avatar state ---
   const avatarPickerRef = useRef<HTMLInputElement>(null);
@@ -525,9 +525,8 @@ export function MyAccountWorkspace({
                   : null;
               return (
                 <li key={item.id}>
-                  <button
-                    type="button"
-                    onClick={() => selectSection(item.id)}
+                  <a
+                    href={"#" + item.id}
                     aria-current={active ? "page" : undefined}
                     className={`flex min-h-10 w-full cursor-pointer items-center justify-between gap-2.5 rounded-xl px-3.5 py-2 text-left text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4E2A84] ${
                       active
@@ -556,7 +555,7 @@ export function MyAccountWorkspace({
                         {blockedCount}
                       </span>
                     ) : null}
-                  </button>
+                  </a>
                 </li>
               );
             })}

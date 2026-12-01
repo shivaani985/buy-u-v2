@@ -139,7 +139,7 @@ test("validateFavouriteToggle enforces ownership eligibility, published status o
   );
 });
 
-test("validateAddToCartRequest blocks self-purchase, non-published, services, out-of-stock, and reserved stock overflow", () => {
+test("validateAddToCartRequest blocks self-purchase, non-published listings, out-of-stock, and reserved stock overflow", () => {
   const buyer = evaluateBuyerEligibility(makeSession());
   const sellerAsBuyer = evaluateBuyerEligibility(
     makeSession({
@@ -183,10 +183,6 @@ test("validateAddToCartRequest blocks self-purchase, non-published, services, ou
   const archived = validateAddToCartRequest({ ...base, status: "archived" });
   assert.equal(archived.ok, false);
 
-  // Service listing blocked
-  const service = validateAddToCartRequest({ ...base, kind: "service" });
-  assert.equal(service.ok, false);
-
   // Out of stock (quantity 0 or all reserved) blocked
   const oos = validateAddToCartRequest({
     ...base,
@@ -216,6 +212,40 @@ test("validateAddToCartRequest blocks self-purchase, non-published, services, ou
   });
   assert.equal(mergeOverflow.ok, false);
   if (!mergeOverflow.ok) assert.match(mergeOverflow.error, /Only 2 more available/i);
+});
+
+test("fixed-price service cart validation keeps eligibility, pause and quantity guards", () => {
+  const base = {
+    eligibility: evaluateBuyerEligibility(makeSession()),
+    listingId: LISTING_ID,
+    sellerId: SELLER_ID,
+    kind: "service",
+    acceptingRequests: true,
+    status: "published",
+    hasVariants: false,
+    listingQuantity: 0,
+    listingReservedQuantity: 0,
+    variantId: null,
+    selectedVariant: null,
+    requestedQuantity: 2,
+    existingCartQuantity: 1,
+  };
+  const eligible = validateAddToCartRequest(base);
+  assert.equal(eligible.ok, true);
+  assert.equal(eligible.nextQuantity, 3);
+  assert.equal(eligible.normalizedVariantId, null);
+
+  for (const [overrides, message] of [
+    [{ acceptingRequests: false }, /paused/],
+    [{ status: "archived" }, /unavailable/],
+    [{ eligibility: { eligible: false } }, /sign in/i],
+    [{ sellerId: base.eligibility.userId }, /own listing/],
+    [{ requestedQuantity: 99 }, /99 units/],
+  ]) {
+    const result = validateAddToCartRequest({ ...base, ...overrides });
+    assert.equal(result.ok, false);
+    assert.match(result.error, message);
+  }
 });
 
 test("validateAddToCartRequest validates active variants and rejects invalid/inactive/stray variants", () => {

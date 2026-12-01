@@ -72,6 +72,16 @@ export function SellerCompleteOrder({
   }, [busy, onClose]);
 
   useEffect(() => {
+    if (!open) return;
+    const triggerEl = triggerRef.current;
+    return () => {
+      window.requestAnimationFrame(() => {
+        if (triggerEl?.isConnected) triggerEl.focus({ preventScroll: true });
+      });
+    };
+  }, [open]);
+
+  useEffect(() => {
     if (!open || typeof document === "undefined") return;
 
     const html = document.documentElement;
@@ -131,12 +141,6 @@ export function SellerCompleteOrder({
       body.style.overflow = prevBodyOverflow;
       body.style.paddingRight = prevBodyPaddingRight;
 
-      const triggerEl = triggerRef.current;
-      if (triggerEl && triggerEl.isConnected) {
-        window.requestAnimationFrame(() => {
-          triggerEl.focus({ preventScroll: true });
-        });
-      }
     };
   }, [open, busy, locked, closeDialog]);
 

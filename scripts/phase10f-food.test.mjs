@@ -130,7 +130,7 @@ test("FOOD_ORDER_CUTOFF_INVALID maps to specific user-friendly messages on creat
   );
   assert.equal(
     mapAtomicUpdateError("PAYOUT_ACCOUNT_REQUIRED"),
-    "Please set up your bank payout account in Seller Withdrawals before publishing a listing."
+    "Please set up your bank payout account in Bank Account before publishing a listing."
   );
   assert.equal(
     mapAtomicUpdateError("FOOD_ORDER_CUTOFF_INVALID"),

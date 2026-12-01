@@ -208,6 +208,11 @@ export function MarketplaceShell({
   );
 
   const [query, setQuery] = useState(initialQuery);
+  const [previousInitialQuery, setPreviousInitialQuery] = useState(initialQuery);
+  if (previousInitialQuery !== initialQuery) {
+    setPreviousInitialQuery(initialQuery);
+    setQuery(initialQuery);
+  }
   const [type, setType] = useState<ListingType | "all">(initialType);
   const [category, setCategory] = useState(initialCategory);
   const [minPrice, setMinPrice] = useState(initialMinPrice);
@@ -225,10 +230,13 @@ export function MarketplaceShell({
   const [sortOpen, setSortOpen] = useState(false);
   const sortRef = useRef<HTMLDivElement>(null);
 
-  // Sync query when user searches from SiteHeader
   useEffect(() => {
-    setQuery(initialQuery);
-  }, [initialQuery]);
+    function restoreQuery() {
+      setQuery(new URLSearchParams(window.location.search).get("q") ?? "");
+    }
+    window.addEventListener("popstate", restoreQuery);
+    return () => window.removeEventListener("popstate", restoreQuery);
+  }, []);
 
   // Close sort dropdown on outside click / Escape, and drawer on Escape
   useEffect(() => {

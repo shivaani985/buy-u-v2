@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
+import ts from "typescript";
+import * as jsxRuntime from "react/jsx-runtime";
+import { resolveLegacyAdminRedirect } from "../src/lib/admin/legacy-links.ts";
 import {
   buildPrivateDisputeEvidenceUrl,
   COMPLETED_ORDER_DISPUTE_WINDOW_HOURS,
@@ -378,7 +381,7 @@ test("5. Zero admin_notes exposure in buyer/seller dispute queries & zero public
   assert.doesNotMatch(safeSelectMatch[1], /admin_notes|resolved_by|under_review_by/);
 });
 
-test("6. F08E-R: Admin dispute-opened notification trigger parity, filtering, dedupe, and /admin deep-link", () => {
+test("6. F08E-R: Admin dispute-opened notification trigger parity, filtering, dedupe, and /admin deep-link", async () => {
   const read = (name) => fs.readFileSync(path.join(REPO_ROOT, name), "utf8").replaceAll("\r\n", "\n");
   const sql = read("docs/sql/phase-f08e-r-dispute-notifications.sql");
   const verifier = read("docs/sql/phase-f08e-r-dispute-notifications.verify.sql");
@@ -401,10 +404,53 @@ test("6. F08E-R: Admin dispute-opened notification trigger parity, filtering, de
   assert.match(verifier, /SET CONSTRAINTS ALL IMMEDIATE;[\s\S]*ROLLBACK;\s*$/);
 
   const adminPage = read("src/app/admin/page.tsx");
+  const adminDisputesPage = read("src/app/admin/disputes/page.tsx");
   const adminClient = read("src/components/admin/AdminDisputesClient.tsx");
   const disputeActions = read("src/app/disputes/actions.ts");
   const siteHeader = read("src/components/layout/SiteHeader.tsx");
-  assert.match(adminPage, /initialDispute=\{sp\.dispute\?\.trim\(\) \|\| undefined\}/);
+  const caseCode = "CASE-DEMO 1";
+  const destination = new URL(resolveLegacyAdminRedirect({ dispute: "  " + caseCode + "  " }), "https://example.test");
+  assert.equal(destination.pathname, "/admin/disputes");
+  assert.equal(destination.searchParams.get("dispute"), caseCode);
+  assert.match(adminPage, /resolveLegacyAdminRedirect\(sp\)[\s\S]*?redirect\(legacyTarget\)/);
+  assert.match(adminDisputesPage, /await requireActiveAdminSession\(\)[\s\S]*?if \(!auth\.authorized\) return <AdminAccessDenied \/>[\s\S]*?await getAdminDisputesData\(auth\.session\)/);
+  assert.match(adminDisputesPage, /initialDispute=\{sp\.dispute\?\.trim\(\) \|\| undefined\}/);
+  const { outputText } = ts.transpileModule(adminDisputesPage, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+  });
+  const exports = {};
+  let authorized = false;
+  let reads = 0;
+  const session = { profile: { id: "admin-fixture" } };
+  const disputes = [{ disputeCode: "OTHER CASE" }, { disputeCode: caseCode }];
+  const AdminAccessDenied = () => null;
+  const AdminDisputesClient = () => null;
+  const modules = {
+    "react/jsx-runtime": jsxRuntime,
+    "@/components/admin/ui/AdminAccessDenied": { AdminAccessDenied },
+    "@/components/admin/AdminDisputesClient": { AdminDisputesClient },
+    "@/components/admin/ui/AdminPrimitives": { AdminPageHeader: () => null, AdminUnavailableState: () => null },
+    "@/lib/admin/route-data": { requireActiveAdminSession: async () => ({ authorized, session }) },
+    "@/lib/disputes/data": { getAdminDisputesData: async (value) => {
+      assert.equal(value, session);
+      reads++;
+      return { disputes };
+    } },
+  };
+  new Function("exports", "require", outputText)(exports, (name) => {
+    assert.ok(Object.hasOwn(modules, name), name);
+    return modules[name];
+  });
+  const routeProps = { searchParams: Promise.resolve({ dispute: "  " + caseCode + "  " }) };
+  assert.equal((await exports.default(routeProps)).type, AdminAccessDenied);
+  assert.equal(reads, 0);
+  authorized = true;
+  const page = await exports.default(routeProps);
+  assert.equal(reads, 1);
+  const selected = page.props.children.find((child) => child.type === AdminDisputesClient);
+  assert.equal(selected.props.initialDispute, caseCode);
+  assert.equal(selected.props.disputes, disputes);
+  assert.match(adminClient, /d\.disputeCode\.toLowerCase\(\) === targetLower/);
   assert.match(adminClient, /id=\{`dispute-\$\{d\.id\}`\}/);
   assert.match(adminClient, /d\.id\.toLowerCase\(\) === q \|\|/);
   assert.match(disputeActions, /revalidatePath\("\/admin"\)/);

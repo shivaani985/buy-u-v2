@@ -403,7 +403,7 @@ function extractSqlFunction(sql, fnName) {
   assert.ok(start >= 0, `Missing SQL function ${fnName}`);
   const end = sql.indexOf("$$;", start);
   assert.ok(end > start, `Unterminated SQL function ${fnName}`);
-  return sql.slice(start, end + 3);
+  return sql.slice(start, end + 3).replaceAll("\r\n", "\n");
 }
 
 test("Phase 6B.1 SQL enforces global listings-before-variants lock order, snapshot isolation, exact release, and active seller checks", () => {
@@ -1179,5 +1179,7 @@ test("Phase 6B.4 unified checkout pricing, SQL guards, cross-table tx_ref unique
     "utf8"
   );
   assert.equal(checkoutUi.includes("Pay Seller Bill"), false);
-  assert.ok(checkoutUi.includes("once per checkout"));
+  assert.match(checkoutUi, /Single RM 1\.00 FPX fee per checkout/);
+  assert.equal((checkoutUi.match(/onClick=\{handleStartToyyibPayCheckout\}/g) ?? []).length, 1);
+  assert.match(checkoutUi, /Pay Now[^\n]+formatSenToRm\(totalPayableSen\)/);
 });

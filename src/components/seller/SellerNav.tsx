@@ -6,6 +6,6 @@
  * Retained as a no-op export so unmigrated seller subpages remain compatible
  * without rendering duplicate navigation.
  */
-export function SellerNav(_props: { newOrderCount?: number }) {
+export function SellerNav() {
   return null;
 }

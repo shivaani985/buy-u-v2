@@ -556,6 +556,7 @@ export function MessagesClient({
               filter: `conversation_id=eq.${initialActiveConversationId}`,
             },
             (payload) => {
+              if (disposed) return;
               const raw = payload.new as {
                 id?: string;
                 conversation_id?: string;
@@ -586,7 +587,9 @@ export function MessagesClient({
                   const snap = (raw as { variant_snapshot?: Record<string, string> | null }).variant_snapshot;
                   if (snap) return Object.values(snap).filter(Boolean).join(" · ") || null;
                   const vId = (raw as { variant_id?: string | null }).variant_id;
-                  return activeListing?.variants.find((v) => v.id === vId)?.label ?? null;
+                  return raw.listing_id === activeListing?.id
+                    ? activeListing?.variants.find((v) => v.id === vId)?.label ?? null
+                    : null;
                 })(),
                 variantImageUrl: (() => {
                   const path = (raw as { variant_image_path?: string | null }).variant_image_path;
@@ -648,7 +651,7 @@ export function MessagesClient({
       if (notifChannel) void supabase.removeChannel(notifChannel);
       if (offersChannel) void supabase.removeChannel(offersChannel);
     };
-  }, [initialActiveConversationId, currentUserId, activeListing?.id, activeListing?.imageUrl, activeListing?.variants, router]);
+  }, [initialActiveConversationId, currentUserId, activeListing, router]);
 
   const filteredConversations = conversations.filter((c) => {
     const q = searchQuery.trim().toLowerCase();

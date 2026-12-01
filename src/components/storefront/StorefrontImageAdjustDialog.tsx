@@ -33,15 +33,25 @@ interface StorefrontImageAdjustDialogProps {
   onApply: (result: { file: File; previewUrl: string }) => void;
 }
 
-export function StorefrontImageAdjustDialog({
-  open,
+export function StorefrontImageAdjustDialog(props: StorefrontImageAdjustDialogProps) {
+  if (!props.open || !props.sourceUrl) return null;
+  return (
+    <OpenStorefrontImageAdjustDialog
+      key={JSON.stringify([props.kind, props.sourceUrl])}
+      {...props}
+      sourceUrl={props.sourceUrl}
+    />
+  );
+}
+
+function OpenStorefrontImageAdjustDialog({
   kind,
   sourceUrl,
   sourceMimeType,
   isReAdjustingSaved = false,
   onCancel,
   onApply,
-}: StorefrontImageAdjustDialogProps) {
+}: StorefrontImageAdjustDialogProps & { sourceUrl: string }) {
   const preset = STOREFRONT_IMAGE_PRESETS[kind];
   const frameRef = useRef<HTMLDivElement | null>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
@@ -67,21 +77,9 @@ export function StorefrontImageAdjustDialog({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
 
-  // Reset adjustments whenever dialog opens with a new source or kind
-  useEffect(() => {
-    if (!open) return;
-    setMode("fill");
-    setZoom(1);
-    setOffsetX(0);
-    setOffsetY(0);
-    setNaturalSize(null);
-    setLoadError(null);
-    setExporting(false);
-  }, [open, sourceUrl, kind]);
-
   // Track responsive crop frame dimensions
   useEffect(() => {
-    if (!open || !frameRef.current) return;
+    if (!frameRef.current) return;
     const el = frameRef.current;
     const measure = () => {
       const rect = el.getBoundingClientRect();
@@ -94,19 +92,17 @@ export function StorefrontImageAdjustDialog({
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [open]);
+  }, []);
 
   // Escape key to close when not exporting
   useEffect(() => {
-    if (!open || exporting) return;
+    if (exporting) return;
     function onKeyDown(e: KeyboardEvent) {
       if (e.key === "Escape") onCancel();
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, exporting, onCancel]);
-
-  if (!open || !sourceUrl) return null;
+  }, [exporting, onCancel]);
 
   const placement = naturalSize
     ? computeCropPlacement({

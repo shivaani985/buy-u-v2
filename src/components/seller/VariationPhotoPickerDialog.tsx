@@ -28,8 +28,17 @@ function findMatchedPhotoKey(
   return hit ? hit.key : null;
 }
 
-export function VariationPhotoPickerDialog({
-  open,
+export function VariationPhotoPickerDialog(props: VariationPhotoPickerDialogProps) {
+  if (!props.open) return null;
+  return (
+    <OpenVariationPhotoPicker
+      key={JSON.stringify([props.groupName, props.optionValue, props.initialPhotoKey])}
+      {...props}
+    />
+  );
+}
+
+function OpenVariationPhotoPicker({
   optionValue,
   groupName,
   initialPhotoKey,
@@ -51,16 +60,9 @@ export function VariationPhotoPickerDialog({
   const [uploading, setUploading] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
 
-  // Reset local selection when opened for a different option or initial value
-  useEffect(() => {
-    if (!open) return;
-    setDraftPhotoKey(findMatchedPhotoKey(initialPhotoKey, sharedPhotos));
-    setLocalError(null);
-  }, [open, optionValue, initialPhotoKey]); // eslint-disable-line react-hooks/exhaustive-deps
-
   // Lock background scroll without losing window/table scroll position, trap focus, restore focus on close
   useEffect(() => {
-    if (!open || typeof document === "undefined") return;
+    if (typeof document === "undefined") return;
 
     previousFocusRef.current =
       document.activeElement instanceof HTMLElement
@@ -130,9 +132,9 @@ export function VariationPhotoPickerDialog({
         });
       }
     };
-  }, [open, uploading, onClose]);
+  }, [uploading, onClose]);
 
-  if (!open || typeof document === "undefined") {
+  if (typeof document === "undefined") {
     return null;
   }
 
