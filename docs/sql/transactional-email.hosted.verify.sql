@@ -445,9 +445,18 @@ BEGIN
     WHERE id=checkout_id RETURNING total_paid_sen INTO STRICT total_sen;
     IF scenario = 'cancelled' THEN
       SET LOCAL ROLE service_role;
-      SELECT t.outcome INTO STRICT outcome FROM public.cancel_unpaid_order_or_checkout_atomic(buyer,checkout_id,NULL,bill) t;
+      -- This generated bill is synthetic. First prove that missing evidence is rejected.
+      BEGIN
+        PERFORM 1 FROM public.cancel_unpaid_order_or_checkout_atomic(buyer,checkout_id,NULL,bill,NULL::timestamptz);
+        RAISE EXCEPTION 'Cancellation accepted without synthetic nonpayment evidence';
+      EXCEPTION WHEN raise_exception THEN
+        IF SQLERRM <> 'NONPAYMENT_NOT_CONCLUSIVE' THEN RAISE; END IF;
+      END;
+      -- A fresh timestamp stands in for authoritative nonpayment of this fixture only.
+      SELECT t.outcome INTO STRICT outcome
+      FROM public.cancel_unpaid_order_or_checkout_atomic(buyer,checkout_id,NULL,bill,clock_timestamp()) t;
       RESET ROLE;
-      IF NOT EXISTS (SELECT 1 FROM public.checkout_sessions WHERE id=checkout_id AND status='cancelled') THEN
+      IF outcome IS DISTINCT FROM 'cancelled' OR NOT EXISTS (SELECT 1 FROM public.checkout_sessions WHERE id=checkout_id AND status='cancelled') THEN
         RAISE EXCEPTION 'Cancellation fixture failed (%)', outcome;
       END IF;
     ELSIF scenario = 'failed' THEN
