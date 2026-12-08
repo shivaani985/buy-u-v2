@@ -17,6 +17,7 @@ export function guestRouteAccess(pathname: string): "member" | "admin" | "api" |
   if (section === "api") {
     return canonical === "/api/payments/toyyibpay/callback" ||
       canonical === "/api/internal/rewards-worker" ||
+      canonical === "/api/internal/email-worker" ||
       /^\/api\/landing-preview\/[0-9a-f]{64}$/.test(canonical) ? "public" : "api";
   }
   return memberSections.has(section) ? "member" : "public";

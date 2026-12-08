@@ -1,6 +1,6 @@
 # Buy-U transactional email acceptance
 
-Delivery is mocked. No domain, Resend account, API key, or paid subscription is required for these checks. The repository contains no live transport or scheduled email worker.
+The focused acceptance tests use a mocked transport. The proposed Gmail delivery path is prepared locally and has not been activated on the hosted project.
 
 ## Implementation
 
@@ -39,10 +39,63 @@ The focused Node tests cover exact SQL body parity and overlapping mocked worker
 
 The previews use synthetic data and a reserved example hostname. The existing app routes are `/`, `/orders`, `/seller/orders/[orderId]`, and `/seller/withdrawals`. Verify sign-in redirects and order ownership in a disposable app environment.
 
-## Future release
+## Gmail release and activation
 
-1. Review the verifier and migration, back up before any approved hosted rollout, and apply `transactional-email.sql` in one batch. It is atomic and starts disarmed. Staging is mock-only.
-2. Before arming live capture, obtain owner approval, verify a sending domain, check the server-only transport and scheduler, and prove the worker can claim and acknowledge a test message. Configure `RESEND_API_KEY`, `BUYU_EMAIL_FROM`, `NEXT_PUBLIC_SITE_URL` and `SUPABASE_SERVICE_ROLE_KEY` only for a future approved live release. Use the persisted key for provider idempotency and a provider timeout shorter than the worker lease. Check Gmail, Outlook, mobile and authenticated CTAs.
-3. After readiness is verified and the owner approves activation, a privileged operator sets `enabled_at = clock_timestamp()` and `ready_until = clock_timestamp() + interval '5 minutes'` on the singleton `buyu_email.activation` row. Renew only `ready_until` while healthy. Its expiry pauses claims, and fresh eligible events continue to queue. Restore readiness without changing `enabled_at` to resume within the retention window.
-4. Monitor queue age, terminal capture SQL states, terminal delivery counts and double-write warnings. Investigate broken provenance before any retry. Keep terminal metadata and dedupe keys while the release is active. To scrub expired payloads while delivery is paused, clear `ready_until` and call the claim RPC as a privileged operator. It runs delivery cleanup and returns no jobs.
-5. To roll back, disarm capture by nulling both activation timestamps, stop scheduled workers, and let in-flight sends and acknowledgements finish. If preserving history, export status and event keys only. Then run `transactional-email.rollback.sql`. Supabase Auth templates and financial workflows are independent.
+For approval with v0.1.0-fyp-sandbox.2. Keep desktop Rewards running with its existing settings. No migration, schedule or capture activation is implied by deploying code.
+
+1. In Vercel Production, set the names below. Enter the App Password you already created directly in Vercel, marked Sensitive. Use a separate random worker bearer of at least 24 characters and mark it Sensitive. Keep the existing public site URL and Supabase service-role configuration.
+
+   | Variable | Value |
+   | --- | --- |
+   | BUYU_SMTP_USER | buyu.platform@gmail.com |
+   | BUYU_SMTP_APP_PASSWORD | Existing Gmail App Password, secret |
+   | BUYU_EMAIL_FROM | Buy-U <buyu.platform@gmail.com> |
+   | BUYU_EMAIL_WORKER_SECRET | Separate random bearer, secret |
+
+2. In Supabase project duwwlcpdidrxkixvflag, add the following exact redirect URLs. Retain all existing recovery and localhost entries. Coordinate the Confirm signup template change with the application rollout. Edit only its link. This preserves both localhost and production destinations through RedirectTo.
+
+   - https://buy-u-fyp-sandbox.vercel.app/auth/callback?flow=signup
+   - http://localhost:3000/auth/callback?flow=signup
+
+   ```html
+   {{ .RedirectTo }}&amp;token_hash={{ .TokenHash }}&amp;type=signup
+   ```
+
+3. After release approval, deploy both changes together. Verify one new signup with an approved QA inbox. The callback must clear its session, show success on Sign In and require manual sign-in. Check a recovery link through the existing separate flow.
+4. After hosted SQL approval, run the existing rollback-only hosted verifier, then apply [the outbox migration](../sql/transactional-email.sql) and [the readiness migration](../sql/transactional-email-delivery.sql). Both leave capture disarmed. A privileged operator then calls the Vercel POST route `/api/internal/email-worker?probe=1` with the bearer from a secure environment. Expected response is `{"ok":true,"smtpReady":true}`. This authenticates to Gmail over TLS without sending an email or accessing the outbox. A normal protected POST while disarmed must report `captureEnabled:false`.
+5. After separate schedule approval, enable `pg_net` if needed. Store the worker bearer in Vault under `buyu_fyp_email_worker_secret` using the dashboard. Schedule the job below. Confirm scheduled HTTP results and the disarmed response before arming.
+
+   ```sql
+   SELECT cron.schedule(
+     'buyu-fyp-email-5m', '*/5 * * * *', $job$
+     SELECT net.http_post(
+       url := 'https://buy-u-fyp-sandbox.vercel.app/api/internal/email-worker',
+       headers := jsonb_build_object(
+         'Content-Type', 'application/json',
+         'Authorization', 'Bearer ' || decrypted_secret
+       ),
+       body := '{}'::jsonb,
+       timeout_milliseconds := 60000
+     )
+     FROM vault.decrypted_secrets
+     WHERE name = 'buyu_fyp_email_worker_secret'
+     LIMIT 1;
+     $job$
+   );
+   ```
+
+6. After owner approval to begin live delivery, set the singleton activation row's `enabled_at` to the current database time and leave `ready_until` null. Each authenticated worker cycle renews readiness for five minutes only after Gmail accepts TLS and credentials. The existing trigger checks events against activation time. There is no backfill. Verify the first approved new event reaches the intended inbox and is acknowledged once. An SMTP probe establishes connectivity, not inbox placement.
+
+   ```sql
+   UPDATE buyu_email.activation
+   SET enabled_at = clock_timestamp(), ready_until = NULL
+   WHERE singleton AND enabled_at IS NULL;
+   ```
+
+Gmail can throttle a consumer account around its 500-email daily limit. The existing queue caps each claim at ten, delays retries and expires old payloads. A stable Message-ID aids tracing. SMTP has no provider idempotency key, so a send accepted just before an acknowledgement failure can be retried and delivered twice. Monitor HTTP 207, queue failures and aged leases without logging payloads. Roll back by disarming capture and unscheduling only the email job, allowing active sends to drain before any schema rollback. Auth email delivery is separate.
+
+### Combined release: restore normal Rewards reservation reconciliation
+
+Keep the hosted Rewards cron on points, expiry and health until the release and guarded [selector migration](../sql/rewards-reservation-historical-exclusion.sql) are approved and applied. Confirm the deployed selector excludes only CHK-2612-64226A, CHK-2612-5048E0 and CHK-2612-C6AF69 before order and batch limits, retains service-only access, and matches the reviewed body hash. The migration does not change payment, reservation or financial records.
+
+Then update only the Rewards cron POST body to {"tasks":["points","expiry","health","reservations"],"reservationsLimit":1}. Observe the next normal run and verify no protected checkout was selected. Keep the Gmail scheduler separate. To roll back, restore the restricted Rewards task set first and allow any outstanding HTTP invocation to finish before applying the [guarded selector rollback](../sql/rewards-reservation-historical-exclusion.rollback.sql).

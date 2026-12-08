@@ -144,7 +144,7 @@ export async function registerMember(
     email: emailCheck.normalizedEmail,
     password,
     options: {
-      emailRedirectTo: `${origin}/auth/callback?next=/account`,
+      emailRedirectTo: `${origin}/auth/callback?flow=signup`,
       data: {
         display_name: displayName,
         ...(student ? { faculty: student.faculty, matric_number: student.matric } : {}),

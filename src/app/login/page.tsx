@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { AuthLayout } from "@/components/auth/AuthLayout";
 import { LoginForm } from "@/components/auth/LoginForm";
@@ -12,12 +13,14 @@ export const metadata: Metadata = {
 };
 
 interface LoginPageProps {
-  searchParams: Promise<{ next?: string; error?: string }>;
+  searchParams: Promise<{ next?: string; error?: string; verified?: string }>;
 }
 
 export default async function LoginPage({ searchParams }: LoginPageProps) {
-  const [session, sp] = await Promise.all([getSessionSummary(), searchParams]);
-  const nextPath = sanitizeNextPath(sp.next, "/");
+  const [session, sp, cookieStore] = await Promise.all([getSessionSummary(), searchParams, cookies()]);
+  const emailVerified = !session.isAuthenticated && sp.verified === "1" &&
+    cookieStore.get("buyu-signup-confirmed")?.value === "1";
+  const nextPath = emailVerified ? "/" : sanitizeNextPath(sp.next, "/");
 
   if (session.isActiveMember) {
     redirect(nextPath);
@@ -41,6 +44,15 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
         </p>
       }
     >
+      {emailVerified ? (
+        <div
+          role="status"
+          className="mb-4 rounded-xl border border-[#A7DCD6] bg-[#EDF9F7] p-3 text-xs text-[#075F59] sm:text-sm"
+        >
+          <p className="font-bold">Email verified successfully!</p>
+          <p className="mt-1">Your Buy-U account is ready. Please sign in to get started.</p>
+        </div>
+      ) : null}
       <LoginForm
         nextPath={nextPath}
         initialError={typeof sp.error === "string" ? sp.error : undefined}

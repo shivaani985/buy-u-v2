@@ -19,6 +19,45 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(`${origin}/login?error=unconfigured`);
   }
 
+  const invalidLink = () =>
+    NextResponse.redirect(
+      `${origin}/login?error=${encodeURIComponent(
+        "Verification link is invalid or has expired. Please request a new link."
+      )}`
+    );
+
+  if (searchParams.get("flow") === "signup" || (!code && type === "signup")) {
+    if (code || !tokenHash || type !== "signup") return invalidLink();
+
+    const { data, error } = await supabase.auth.verifyOtp({
+      type: "signup",
+      token_hash: tokenHash,
+    });
+    if (error || !data.user?.email_confirmed_at || data.session?.user.id !== data.user.id) {
+      return invalidLink();
+    }
+
+    const { error: signOutError } = await supabase.auth.signOut({ scope: "local" });
+    if (signOutError) {
+      return NextResponse.redirect(
+        `${origin}/login?error=${encodeURIComponent(
+          "Your email is confirmed, but we could not finish signing you out. Please try signing out before signing in again."
+        )}`
+      );
+    }
+
+    const response = NextResponse.redirect(`${origin}/login?verified=1`);
+    response.headers.set("Referrer-Policy", "no-referrer");
+    response.cookies.set("buyu-signup-confirmed", "1", {
+      httpOnly: true,
+      secure: new URL(origin).protocol === "https:",
+      sameSite: "lax",
+      path: "/login",
+      maxAge: 120,
+    });
+    return response;
+  }
+
   if (code) {
     const { error } = await supabase.auth.exchangeCodeForSession(code);
     if (!error) {
@@ -34,9 +73,5 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  return NextResponse.redirect(
-    `${origin}/login?error=${encodeURIComponent(
-      "Verification link is invalid or has expired. Please request a new link."
-    )}`
-  );
+  return invalidLink();
 }
