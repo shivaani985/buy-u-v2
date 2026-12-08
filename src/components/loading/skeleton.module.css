@@ -1,0 +1,17 @@
+.bone {
+  background: var(--bu-muted);
+}
+
+.accent {
+  background: var(--bu-purple-soft);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .bone {
+    animation: breathe 1.8s ease-in-out infinite;
+  }
+}
+
+@keyframes breathe {
+  50% { opacity: .7; }
+}

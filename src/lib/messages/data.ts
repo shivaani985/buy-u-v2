@@ -3,7 +3,7 @@ import { memberAvatarSrc } from "@/lib/member-avatar";
 import { formatVariationOptionLabel } from "@/lib/seller/variations";
 import { getPublicSupabaseEnv } from "@/lib/supabase/env";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { reconcileExpiredOfferReservations } from "@/lib/supabase/service";
+import { getServerServiceClient, reconcileExpiredOfferReservations } from "@/lib/supabase/service";
 import { chatPreview, loadChatReferences, type ChatReference } from "./context";
 import type { AuthSessionSummary } from "@/types/marketplace";
 import {
@@ -324,12 +324,17 @@ export async function getMessagesPageData(
       : null) ?? convRows[0];
   const activeConversationId = activeConv?.id ?? null;
 
-  const [profilesRes, storefrontsRes, recentMsgsRes, activeMsgsRes, activeOffersRes] =
+  const service = getServerServiceClient();
+  const [profilesRes, rolesRes, storefrontsRes, recentMsgsRes, activeMsgsRes, activeOffersRes] =
     await Promise.all([
       supabase
         .from("public_profiles")
-        .select("id,display_name,faculty,university_role,avatar_url")
+        .select("id,display_name,avatar_url")
         .in("id", peerIds),
+      // Peer IDs come from conversations already visible to this member.
+      service
+        ? service.from("public_profiles").select("id,university_role").in("id", peerIds)
+        : Promise.resolve({ data: [] }),
       supabase
         .from("storefronts")
         .select("seller_id,shop_name")
@@ -358,20 +363,17 @@ export async function getMessagesPageData(
         : Promise.resolve({ data: [], error: null }),
     ]);
 
+  const peerRoleById = new Map((rolesRes.data ?? []).map((row) => [row.id, row.university_role]));
   const profilesMap = new Map<
     string,
     {
       display_name: string | null;
-      faculty: string | null;
-      university_role: string | null;
       avatar_url: string | null;
     }
   >();
   for (const p of (profilesRes.data ?? []) as Array<{
     id: string;
     display_name: string | null;
-    faculty: string | null;
-    university_role: string | null;
     avatar_url: string | null;
   }>) {
     profilesMap.set(p.id, p);
@@ -592,11 +594,13 @@ export async function getMessagesPageData(
           p?.display_name?.trim() || s?.shop_name?.trim() || "UMS Member",
         shopName: s?.shop_name?.trim() || null,
         avatarUrl: memberAvatarSrc(peerId, p?.avatar_url),
-        faculty: p?.faculty?.trim() || null,
+        faculty: null,
         badge:
-          p?.university_role === "staff"
+          peerRoleById.get(peerId) === "staff"
             ? "Verified UMS Staff"
-            : "Verified UMS Student",
+            : peerRoleById.get(peerId) === "student"
+              ? "Verified UMS Student"
+              : "UMS Member",
       },
       lastMessageAt: latest?.createdAt ?? c.last_message_at ?? c.created_at,
       lastMessagePreview: preview,

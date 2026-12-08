@@ -7,6 +7,8 @@ import { AuthLayout } from "@/components/auth/AuthLayout";
 import { LoginForm } from "@/components/auth/LoginForm";
 import { getSessionSummary } from "@/lib/supabase/server";
 
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
   title: "Admin Sign In",
   description: "Dedicated Buy-U administrator sign-in portal.",
@@ -23,7 +25,6 @@ export default async function AdminLoginPage() {
       title="Sign in to"
       accentWord="Admin Portal"
       showBrandLockup={false}
-      signInMode="admin"
       subtitle="Use your authorized Buy-U administrator account to access the Admin Portal."
     >
       {session.isAuthenticated ? (

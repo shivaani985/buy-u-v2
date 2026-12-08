@@ -200,22 +200,6 @@ export function HomeListingSection({
           </div>
         </section>
       ) : null}
-
-      {/* 7. Final Explore Marketplace action */}
-      {firstSix.length > 0 ? (
-        <div className="flex justify-center pt-5 pb-2">
-          <Link
-            href={viewAllHref}
-            className="bu-press group inline-flex h-11 items-center gap-2 rounded-full bg-[#4E2A84] px-6 text-[14px] font-semibold text-white shadow-[0_4px_14px_rgba(78,42,132,0.22)] transition-colors duration-150 hover:bg-[#381C63]"
-          >
-            <span>Explore Marketplace</span>
-            <ArrowRight
-              className="h-4 w-4 transition-transform duration-150 group-hover:translate-x-0.5"
-              aria-hidden="true"
-            />
-          </Link>
-        </div>
-      ) : null}
     </>
   );
 }

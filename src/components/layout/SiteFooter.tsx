@@ -7,15 +7,18 @@ import { Clock, GraduationCap, KeyRound, ShieldCheck } from "lucide-react";
 
 interface SiteFooterProps {
   dataSource: "supabase" | "unconfigured";
+  isAuthenticated?: boolean;
   isEligibleSeller?: boolean;
   isActiveAdmin?: boolean;
 }
 
 export function SiteFooter({
+  isAuthenticated = true,
   isEligibleSeller = false,
   isActiveAdmin = false,
 }: SiteFooterProps) {
   const pathname = usePathname();
+  const isGuestLanding = pathname === "/" && !isAuthenticated;
   const isSellerWorkspaceRoute =
     pathname === "/seller" ||
     pathname.startsWith("/seller/") ||
@@ -29,7 +32,7 @@ export function SiteFooter({
     return null;
   }
   return (
-    <footer className="mt-10 border-t border-[#2E2A3B] bg-[#14121A] text-white">
+    <footer className={`${isGuestLanding ? "mt-0" : "mt-10"} border-t border-[#2E2A3B] bg-[#14121A] text-white`}>
       <div
         className="h-1 w-full bg-gradient-to-r from-[#4E2A84] via-[#00A3A6] to-[#4E2A84]"
         aria-hidden="true"

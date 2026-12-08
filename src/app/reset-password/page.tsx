@@ -4,6 +4,8 @@ import { AuthLayout } from "@/components/auth/AuthLayout";
 import { ResetPasswordForm } from "@/components/auth/ResetPasswordForm";
 import { getSessionSummary } from "@/lib/supabase/server";
 
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
   title: "Set New Password",
   description: "Choose a new password for your Buy-U account.",

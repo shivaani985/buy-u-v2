@@ -1,6 +1,7 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
+import { cache } from "react";
 import type { AuthSessionSummary, MemberProfile } from "@/types/marketplace";
 import { getPublicSupabaseEnv } from "./env";
 
@@ -45,7 +46,8 @@ export async function createSupabaseServerClient(): Promise<SupabaseClient | nul
  * - Reads university_role & status from public.profiles (never user_metadata).
  * - Verifies admin privileges via backend RPC is_active_admin().
  */
-export async function getSessionSummary(): Promise<AuthSessionSummary> {
+// Share the verified lookup across components during one server render.
+export const getSessionSummary = cache(async (): Promise<AuthSessionSummary> => {
   const supabase = await createSupabaseServerClient();
   if (!supabase) {
     return {
@@ -117,4 +119,4 @@ export async function getSessionSummary(): Promise<AuthSessionSummary> {
       source: "supabase",
     };
   }
-}
+});

@@ -21,7 +21,9 @@ export function OrdersClient({ pendingCheckouts, orders, serverNow }: {
       order.reviews.some((r) => !r.hidden);
     return {
       id: order.id, code: order.orderCode, name: order.sellerName, sellerLogoUrl: order.sellerLogoUrl ?? null, status: order.status, createdAt: order.createdAt,
-      amount: order.totalPaidSen, deadline: order.paymentDeadline, paymentStatus: order.latestPayment?.status,
+      subtotal: order.subtotalSen, discount: order.discountSen,
+      amount: Math.max(0, order.subtotalSen - order.discountSen + order.fpxFeeSen),
+      deadline: order.paymentDeadline, paymentStatus: order.latestPayment?.status,
       hasFinancialIssue: isBuyerOrderBlocked(order), refundStatus: order.refund?.status,
       items: order.items.map(preview), isService: order.isServiceOrder,
       completionMethod: order.completionMethod,
@@ -43,7 +45,7 @@ export function OrdersClient({ pendingCheckouts, orders, serverNow }: {
       id: checkout.id, code: checkout.checkoutCode, name: checkout.orders.length > 1 ? "Shared checkout" : "Checkout", status: checkout.status, createdAt: checkout.createdAt,
       amount: checkout.totalPaidSen, deadline: checkout.paymentDeadline, paymentStatus: checkout.paymentStatus,
       items: checkout.orders.flatMap((order) => order.items.map(preview)),
-      checkout: { subtotal: checkout.combinedSubtotalSen, fee: checkout.fpxFeeSen,
+      checkout: { subtotal: checkout.combinedSubtotalSen, discount: checkout.discountSen, fee: checkout.fpxFeeSen,
         groups: [...groups.values()], childCodes: checkout.orders.map((order) => order.orderCode) },
     });
   }

@@ -56,11 +56,10 @@ export interface BuyerOrderRefundView {
   refundCode: string;
   refundType: string;
   refundAmountSen: number;
+  buyerRefundSen: number;
+  subsidyRecoverySen: number;
   status: string;
   refundRef: string | null;
-
-
-
   completedAt: string | null;
 }
 
@@ -91,6 +90,7 @@ export interface BuyerOrderView {
   buyerDisplayName: string;
   status: string;
   subtotalSen: number;
+  discountSen: number;
   fpxFeeSen: number;
   totalPaidSen: number;
   collectionAreaName: string;
@@ -122,6 +122,7 @@ export interface BuyerPendingCheckoutView {
   transactionRef: string | null;
   paidAt: string | null;
   combinedSubtotalSen: number;
+  discountSen: number;
   fpxFeeSen: number;
   totalPaidSen: number;
   paymentDeadline: string;
@@ -189,6 +190,7 @@ export async function getBuyerOrdersData(
     seller_id: string;
     status: string;
     subtotal_sen: number;
+    discount_sen: number | null;
     fpx_fee_sen: number;
     total_paid_sen: number;
     collection_area_name: string | null;
@@ -218,7 +220,7 @@ export async function getBuyerOrdersData(
   const sellerIds = Array.from(new Set(orderRows.map((o) => o.seller_id)));
   const service = getServerServiceClient();
 
-  const [itemsRes, profilesRes, storefrontsRes, paymentsRes, sessionsRes, disputesByOrder, refundsRes, reviewsRes] =
+  const [itemsRes, profilesRes, storefrontsRes, paymentsRes, sessionsRes, disputesByOrder, refundsRes, reviewsRes, orderDiscountsRes] =
     await Promise.all([
       readOrderRelations(orderIds, async (batch, start, end) => {
         const res = await supabase.from("order_items")
@@ -240,11 +242,11 @@ export async function getBuyerOrdersData(
               .in("order_id", batch).order("created_at", { ascending: false }).order("id").range(start, end))
         : Promise.resolve({ data: [] }),
       readOrderRelations(checkoutSessionIds, (batch, start, end) => supabase.from("checkout_sessions")
-        .select("id,checkout_code,source,status,payment_status,combined_subtotal_sen,fpx_fee_sen,total_paid_sen,payment_deadline,bill_code,bill_url,transaction_ref,paid_at,created_at")
+        .select("id,checkout_code,source,status,payment_status,combined_subtotal_sen,discount_sen,fpx_fee_sen,total_paid_sen,payment_deadline,bill_code,bill_url,transaction_ref,paid_at,created_at")
         .in("id", batch).eq("buyer_id", eligibility.userId).order("id").range(start, end)),
       getLatestDisputesByOrderIds(orderIds),
-      readOrderRelations(orderIds, (batch, start, end) => supabase.from("order_refunds")
-        .select("id,order_id,refund_code,refund_type,refund_amount_sen,status,refund_ref,completed_at")
+      readOrderRelations(orderIds, (batch, start, end) => (service ?? supabase).from("order_refunds")
+        .select("id,order_id,refund_code,refund_type,refund_amount_sen,buyer_refund_sen,subsidy_recovery_sen,status,refund_ref,completed_at")
         .in("order_id", batch).order("created_at", { ascending: false }).order("id").range(start, end)),
       readOrderRelations(orderIds, async (batch, start, end) => {
         const rpcRes = await supabase.rpc("get_my_reviews_for_orders", { p_order_ids: batch })
@@ -255,6 +257,10 @@ export async function getBuyerOrdersData(
           .eq("buyer_id", eligibility.userId).in("order_id", batch).order("created_at", { ascending: false }).order("id").range(start, end);
         return fallback;
       }),
+      service
+        ? readOrderRelations(orderIds, (batch, start, end) => service.from("orders")
+            .select("id,discount_sen").in("id", batch).eq("buyer_id", eligibility.userId).order("id").range(start, end))
+        : Promise.resolve({ data: [] }),
     ]);
 
   if (itemsRes.error || sessionsRes.error) {
@@ -319,24 +325,27 @@ export async function getBuyerOrdersData(
       refund_code: string;
       refund_type: string;
       refund_amount_sen: number;
+      buyer_refund_sen?: number | null;
+      subsidy_recovery_sen?: number | null;
       status: string;
       refund_ref: string | null;
-
-
-
       completed_at: string | null;
     }>) {
       if (!refundByOrder.has(r.order_id)) {
+        const subsidyRecoverySen = Math.max(0, Number(r.subsidy_recovery_sen ?? 0));
+        const buyerRefundSen =
+          typeof r.buyer_refund_sen === "number"
+            ? r.buyer_refund_sen
+            : Math.max(0, r.refund_amount_sen - subsidyRecoverySen);
         refundByOrder.set(r.order_id, {
           id: r.id,
           refundCode: r.refund_code,
           refundType: r.refund_type,
           refundAmountSen: r.refund_amount_sen,
+          buyerRefundSen,
+          subsidyRecoverySen,
           status: r.status,
           refundRef: r.refund_ref,
-
-
-
           completedAt: r.completed_at,
         });
       }
@@ -480,6 +489,7 @@ export async function getBuyerOrdersData(
     status: string;
     payment_status: string;
     combined_subtotal_sen: number;
+    discount_sen: number | null;
     fpx_fee_sen: number;
     total_paid_sen: number;
     payment_deadline: string;
@@ -498,6 +508,7 @@ export async function getBuyerOrdersData(
       transactionRef: s.transaction_ref,
       paidAt: s.paid_at,
       combinedSubtotalSen: Number(s.combined_subtotal_sen),
+      discountSen: Math.max(0, Number(s.discount_sen ?? 0)),
       fpxFeeSen: Number(s.fpx_fee_sen),
       totalPaidSen: Number(s.total_paid_sen),
       paymentDeadline: s.payment_deadline,
@@ -511,6 +522,13 @@ export async function getBuyerOrdersData(
     session.profile?.display_name?.trim() ||
     session.profile?.full_name?.trim() ||
     "UMS Buyer";
+
+  const orderDiscountMap = new Map<string, number>(
+    ((orderDiscountsRes.data ?? []) as Array<{ id: string; discount_sen: number | null }>).map((r) => [
+      r.id,
+      Math.max(0, Number(r.discount_sen ?? 0)),
+    ])
+  );
 
   const allOrders: BuyerOrderView[] = orderRows.map((o) => {
     const items = itemsByOrder.get(o.id) ?? [];
@@ -527,6 +545,7 @@ export async function getBuyerOrdersData(
       buyerDisplayName,
       status: o.status,
       subtotalSen: Number(o.subtotal_sen ?? 0),
+      discountSen: orderDiscountMap.get(o.id) ?? 0,
       fpxFeeSen: Number(o.fpx_fee_sen ?? 0),
       totalPaidSen: Number(o.total_paid_sen ?? 0),
       collectionAreaName: o.collection_area_name?.trim() || "UMSKAL Campus",

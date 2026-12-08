@@ -1,10 +1,8 @@
+import { SkeletonRegion } from "@/components/loading/Skeleton";
+
 export default function Loading() {
   return (
-    <div
-      role="status"
-      aria-label="Loading earnings and withdrawals"
-      className="space-y-4 animate-pulse"
-    >
+    <SkeletonRegion label="earnings and withdrawals" className="space-y-4 motion-safe:animate-pulse">
       {/* Hero + Bank Readiness Skeleton */}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
         <div className="h-[220px] rounded-[20px] bg-[#ECEAF2] xl:col-span-8" />
@@ -31,6 +29,6 @@ export default function Loading() {
 
       {/* Withdrawal History Skeleton */}
       <div className="h-[240px] rounded-[18px] border border-[#ECEAF2] bg-white p-5" />
-    </div>
+    </SkeletonRegion>
   );
 }

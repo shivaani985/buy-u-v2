@@ -1,9 +1,11 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertCircle,
+  Bell,
   Camera,
   CheckCircle2,
   Clock,
@@ -12,7 +14,9 @@ import {
   Gift,
   ImagePlus,
   Info,
+  Leaf,
   MapPin,
+  Megaphone,
   MessageCircle,
   Pencil,
   Plus,
@@ -29,7 +33,7 @@ import {
   type ChangeEvent,
   type FormEvent,
 } from "react";
-import { writeFreePostAction } from "@/app/free-items/actions";
+import { notifyFreeNoticeEmptyAction, writeFreePostAction } from "@/app/free-items/actions";
 import { startConversationAction } from "@/app/messages/actions";
 import { ListingImage } from "@/components/shared/ListingImage";
 import { ReportDialog } from "@/components/shared/ReportDialog";
@@ -61,7 +65,7 @@ const emptyForm = { title: "", description: "", pickupLocation: "" };
 type Photo = { path: string; url: string; local?: boolean };
 type Confirm = {
   post: FreeNoticePost;
-  action: "remove" | "renew" | "delete";
+  action: "remove" | "renew" | "delete" | "notify_empty";
 };
 
 function getInitials(name: string): string {
@@ -100,6 +104,7 @@ function statusPillClass(status: string): string {
 
 export function FreeItemsClient({
   posts,
+  notifiedPostIds = [],
   identity,
   donorEligible,
   userId,
@@ -107,6 +112,7 @@ export function FreeItemsClient({
   focusedId,
 }: {
   posts: FreeNoticePost[];
+  notifiedPostIds?: string[];
   identity: { name: string; matric: string };
   donorEligible: boolean;
   userId: string;
@@ -115,10 +121,26 @@ export function FreeItemsClient({
 }) {
   const router = useRouter();
   const now = useOrderClock(serverNow, 1000);
-  const [tab, setTab] = useState<"browse" | "mine">("browse");
+  const [tab, setTab] = useState<"browse" | "mine">(() => {
+    if (
+      focusedId &&
+      posts.some(
+        (p) =>
+          p.id === focusedId &&
+          p.contributorId === userId &&
+          getNoticeboardStatus(p, serverNow) !== "Active"
+      )
+    ) {
+      return "mine";
+    }
+    return "browse";
+  });
   const [search, setSearch] = useState("");
   const [removedIds, setRemovedIds] = useState<string[]>([]);
   const [deletedIds, setDeletedIds] = useState<string[]>([]);
+  const [notifiedIds, setNotifiedIds] = useState<string[]>([]);
+  const isPostNotified = (id: string) =>
+    notifiedPostIds.includes(id) || notifiedIds.includes(id);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
@@ -335,7 +357,8 @@ export function FreeItemsClient({
       !confirm ||
       pending ||
       confirmationPending.current ||
-      (confirm.action === "renew" && !acknowledged)
+      ((confirm.action === "renew" || confirm.action === "notify_empty") &&
+        !acknowledged)
     ) {
       return;
     }
@@ -343,6 +366,26 @@ export function FreeItemsClient({
     setError("");
     setPending(true);
     try {
+      if (confirm.action === "notify_empty") {
+        const result = await notifyFreeNoticeEmptyAction({
+          id: confirm.post.id,
+          acknowledged,
+        });
+        if (result.alreadyNotified) {
+          setNotifiedIds((ids) =>
+            ids.includes(confirm.post.id) ? ids : [...ids, confirm.post.id]
+          );
+        }
+        if (!result.ok) {
+          setError(result.message);
+          return;
+        }
+        setNotice(result.message);
+        confirmation.current?.close();
+        router.refresh();
+        return;
+      }
+
       const result = await writeFreePostAction({
         id: confirm.post.id,
         action: confirm.action,
@@ -372,80 +415,98 @@ export function FreeItemsClient({
 
   return (
     <div className="space-y-6">
-      {/* Concept 2 Pastel Hero Banner (Search-First, No Post Button Inside) */}
-      <section className="relative overflow-hidden rounded-3xl border border-[#E5DFF2] bg-gradient-to-r from-[#EFE4FC] via-[#F7F4FD] to-[#DCF6F6] px-5 py-8 text-center sm:px-8 sm:py-10">
-        {/* Subtle decorative pastel orbs */}
-        <span
+      {/* Free Items Hero Banner (Image 2 reference: rounded-3xl below navbar) */}
+      <section
+        aria-labelledby="free-items-hero-heading"
+        className="relative overflow-hidden rounded-3xl bg-[#25156B] px-5 py-9 text-center shadow-[0_12px_32px_rgba(37,21,107,0.14)] sm:px-8 sm:py-11 lg:flex lg:min-h-[380px] lg:items-center lg:justify-center lg:py-12"
+      >
+        <div
           aria-hidden="true"
-          className="pointer-events-none absolute -left-8 top-6 h-28 w-28 rounded-full bg-[#C7B0F2]/30 blur-2xl"
-        />
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute -bottom-10 left-1/4 h-24 w-24 rounded-full bg-[#9FE3E4]/35 blur-2xl"
-        />
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute -right-6 -top-6 h-32 w-32 rounded-full bg-[#8CE0E2]/35 blur-2xl"
-        />
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute bottom-4 right-10 h-14 w-14 rounded-full bg-[#D9C6F7]/45 blur-xl"
-        />
+          className="pointer-events-none absolute inset-0 select-none"
+        >
+          <Image
+            src="/images/free-items/hero-free-items.webp"
+            alt=""
+            fill
+            priority
+            sizes="(min-width: 1320px) 1240px, 100vw"
+            className="object-cover object-center"
+          />
+          <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(28,16,74,0.74)_0%,rgba(28,16,74,0.34)_54%,rgba(28,16,74,0)_88%)] lg:hidden" />
+        </div>
 
-        <div className="relative z-10 mx-auto flex max-w-2xl flex-col items-center">
-          <span className="inline-flex items-center rounded-full bg-white/80 px-3.5 py-1 text-[11px] font-bold uppercase tracking-[0.1em] text-[#4E2A84] ring-1 ring-[#4E2A84]/12 backdrop-blur-xs">
-            UMSKAL Campus Sharing
-          </span>
+        <div className="relative z-10 mx-auto flex w-full max-w-[540px] flex-col items-center">
+          <p className="inline-flex items-center rounded-full bg-[#EDE5F6]/95 px-4 py-1 text-[11px] font-bold uppercase tracking-[0.12em] text-[#4E2A84] shadow-xs">
+            UMSKAL CAMPUS SHARING
+          </p>
 
-          <h1 className="mt-3 text-3xl font-extrabold tracking-[-0.03em] text-[#14121A] sm:text-4xl">
+          <h1
+            id="free-items-hero-heading"
+            className="mt-3.5 text-[32px] font-extrabold leading-[1.08] tracking-[-0.03em] text-white sm:text-[42px] lg:text-[46px]"
+          >
             Campus Free Items
           </h1>
 
-          <p className="mt-1.5 text-sm text-[#4A4656] sm:text-base">
-            Give what you don&apos;t need. Take what you can use.
+          <p className="mt-2.5 max-w-[42ch] text-[14.5px] font-medium leading-[1.5] text-[#EDE8FA] sm:text-[16px]">
+            Share what you have. Take what you need.
           </p>
 
-          {/* Centered Pill Search Bar */}
           <form
             onSubmit={(event) => event.preventDefault()}
             role="search"
             aria-label="Search free items"
-            className="mt-5 flex h-12 w-full max-w-[540px] items-center rounded-full border border-[#E2E0EB] bg-white p-1.5 pl-4 shadow-[0_8px_24px_rgba(78,42,132,0.08)] transition focus-within:border-[#4E2A84]/55 focus-within:ring-4 focus-within:ring-[#4E2A84]/10"
+            className="mt-6 flex h-[52px] w-full max-w-[520px] items-center rounded-full border border-white/80 bg-white p-1.5 pl-4 shadow-[0_8px_28px_rgba(20,12,56,0.28)] transition-[border-color,box-shadow] duration-150 focus-within:border-[#4E2A84]/55 focus-within:shadow-[0_0_0_4px_rgba(255,255,255,0.18),0_8px_28px_rgba(20,12,56,0.32)] sm:h-[54px] sm:pl-5"
           >
             <Search
-              className="mr-2.5 h-4 w-4 shrink-0 text-[#4E2A84]"
+              className="mr-2.5 h-[19px] w-[19px] shrink-0 text-[#4E2A84]"
               aria-hidden="true"
             />
-            <span className="sr-only">Search free items</span>
+            <label htmlFor="free-items-hero-search-input" className="sr-only">
+              Search free items
+            </label>
             <input
+              id="free-items-hero-search-input"
               type="search"
+              enterKeyHint="search"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               placeholder="Search items or campus location..."
-              className="min-w-0 flex-1 bg-transparent text-sm text-[#14121A] placeholder:text-[#767185] focus:outline-none"
+              className="min-w-0 flex-1 bg-transparent text-[14px] text-[#14121A] placeholder:text-[#767185] focus:outline-none sm:text-[15px]"
             />
             {search ? (
               <button
                 type="button"
                 onClick={() => setSearch("")}
                 aria-label="Clear search"
-                className="mr-1.5 flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-[#6B6779] transition hover:bg-[#F3F1F8] hover:text-[#14121A]"
+                className="mr-1.5 flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-[#6B6779] transition-colors hover:bg-[#F0EEF3] hover:text-[#14121A]"
               >
-                <X className="h-3.5 w-3.5" aria-hidden="true" />
+                <X className="h-4 w-4" aria-hidden="true" />
               </button>
             ) : null}
             <button
               type="submit"
-              className="inline-flex h-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[#4E2A84] px-5 text-xs font-bold text-white transition hover:bg-[#381C63] sm:text-sm"
+              className="bu-press flex h-10 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-full bg-[#4E2A84] px-5 text-[14px] font-semibold text-white shadow-[0_2px_8px_rgba(78,42,132,0.24)] transition-colors duration-150 hover:bg-[#381C63] sm:h-10 sm:px-6"
             >
-              Search
+              <span>Search</span>
             </button>
           </form>
 
-          <p className="mt-3 text-xs font-medium text-[#4A4656]">
-            First-come, first-served &middot; Collect at campus spot &middot;
-            Live for 3 days
-          </p>
+          <ul className="mt-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 text-xs font-medium text-[#E5DDF8] sm:text-[13px]">
+            <li className="inline-flex items-center gap-1.5">
+              <Leaf className="h-3.5 w-3.5 shrink-0 text-[#DCD3F7]" aria-hidden="true" />
+              <span>First-come, first-served</span>
+            </li>
+            <li aria-hidden="true" className="hidden h-3 w-px bg-white/30 sm:inline-block" />
+            <li className="inline-flex items-center gap-1.5">
+              <MapPin className="h-3.5 w-3.5 shrink-0 text-[#DCD3F7]" aria-hidden="true" />
+              <span>Collect at campus spot</span>
+            </li>
+            <li aria-hidden="true" className="hidden h-3 w-px bg-white/30 sm:inline-block" />
+            <li className="inline-flex items-center gap-1.5">
+              <Clock className="h-3.5 w-3.5 shrink-0 text-[#DCD3F7]" aria-hidden="true" />
+              <span>Live for 3 days</span>
+            </li>
+          </ul>
         </div>
       </section>
 
@@ -506,6 +567,29 @@ export function FreeItemsClient({
               ) : null}
             </div>
           </div>
+
+          {tab === "browse" ? (
+            <div
+              role="note"
+              aria-label="Free Items availability disclaimer"
+              className="flex items-center gap-3.5 rounded-2xl border border-[#F5D66B] bg-[#FFFBEA] px-4 py-3 text-xs leading-relaxed text-[#3D3520] sm:text-[13px]"
+            >
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#FDE68A]/80 text-[#4E2A84]">
+                <Megaphone className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <span
+                aria-hidden="true"
+                className="h-8 w-px shrink-0 bg-[#EAD074]"
+              />
+              <p className="min-w-0">
+                <strong className="font-bold text-[#14121A]">
+                  First come, first served. Availability is not guaranteed.
+                </strong>{" "}
+                If no items remain, please notify the donor so they can update
+                the post and keep information accurate.
+              </p>
+            </div>
+          ) : null}
 
           {/* Conditional Notices */}
           {focusedId && !focused ? (
@@ -638,7 +722,16 @@ export function FreeItemsClient({
                     {/* Option 1 Text Hierarchy (Clean Inline Pickup, No Inner Boxes) */}
                     <div className="flex flex-1 flex-col gap-2 px-4 pb-4 pt-3.5">
                       <h2 className="break-words text-base font-bold leading-snug text-[#14121A]">
-                        {post.title}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setGallery({ post, index: 0 });
+                            viewer.current?.showModal();
+                          }}
+                          className="cursor-pointer text-left transition-colors hover:text-[#4E2A84] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4E2A84]"
+                        >
+                          {post.title}
+                        </button>
                       </h2>
 
                       <div className="flex items-center gap-1.5 text-xs text-[#6B6779]">
@@ -1176,6 +1269,42 @@ export function FreeItemsClient({
                   {gallery.post.description}
                 </p>
               ) : null}
+
+              {viewedPost &&
+              viewedPost.contributorId !== userId &&
+              getNoticeboardStatus(viewedPost, now) === "Active" ? (
+                <section className="mt-4 flex flex-col gap-3 rounded-xl border border-[#ECEAF3] bg-[#FAF9FD] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="min-w-0">
+                    <h3 className="text-xs font-bold text-[#14121A]">
+                      No items remaining?
+                    </h3>
+                    <p
+                      className={`mt-0.5 text-xs ${
+                        isPostNotified(viewedPost.id)
+                          ? "font-medium text-[#008285]"
+                          : "text-[#6B6779]"
+                      }`}
+                    >
+                      {isPostNotified(viewedPost.id)
+                        ? "Donor notified successfully."
+                        : "Let the donor know if all items have been collected."}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={isPostNotified(viewedPost.id)}
+                    onClick={() => openConfirm(viewedPost, "notify_empty")}
+                    className={`${secondaryBtn} shrink-0`}
+                  >
+                    <Bell className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>
+                      {isPostNotified(viewedPost.id)
+                        ? "Donor notified"
+                        : "Notify donor"}
+                    </span>
+                  </button>
+                </section>
+              ) : null}
             </div>
           </div>
         ) : null}
@@ -1201,7 +1330,9 @@ export function FreeItemsClient({
                   ? "Renew this free item post?"
                   : confirm.action === "remove"
                     ? "Hide this post from public?"
-                    : "Delete this post permanently?"}
+                    : confirm.action === "notify_empty"
+                      ? "Are all items gone?"
+                      : "Delete this post permanently?"}
               </h2>
               <button
                 type="button"
@@ -1262,6 +1393,30 @@ export function FreeItemsClient({
                 </div>
               ) : null}
 
+              {confirm.action === "notify_empty" ? (
+                <>
+                  <p className="text-sm text-[#4A4656]">
+                    Only notify the donor if you have personally checked and
+                    found no remaining items.
+                  </p>
+                  <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-[#E2E0EB] bg-[#FAF9FD] p-3 text-xs font-semibold text-[#14121A] sm:text-sm">
+                    <input
+                      type="checkbox"
+                      checked={acknowledged}
+                      onChange={(event) =>
+                        setAcknowledged(event.target.checked)
+                      }
+                      className="mt-0.5 size-4 shrink-0 accent-[#4E2A84]"
+                    />
+                    <span>I confirm that no items remain.</span>
+                  </label>
+                  <p className="rounded-xl border border-[#ECEAF3] bg-[#F8F7FC] px-3.5 py-2.5 text-xs leading-relaxed text-[#4A4656]">
+                    Your display name will be shared with the donor. This will
+                    not automatically remove the post.
+                  </p>
+                </>
+              ) : null}
+
               {error ? (
                 <p
                   role="alert"
@@ -1286,19 +1441,31 @@ export function FreeItemsClient({
                 Cancel
               </button>
               <button
-                className={confirm.action === "renew" ? primaryBtn : dangerBtn}
+                className={
+                  confirm.action === "renew" ||
+                  confirm.action === "notify_empty"
+                    ? primaryBtn
+                    : dangerBtn
+                }
                 type="submit"
                 disabled={
-                  pending || (confirm.action === "renew" && !acknowledged)
+                  pending ||
+                  ((confirm.action === "renew" ||
+                    confirm.action === "notify_empty") &&
+                    !acknowledged)
                 }
               >
                 {pending
-                  ? "Saving…"
+                  ? confirm.action === "notify_empty"
+                    ? "Sending…"
+                    : "Saving…"
                   : confirm.action === "renew"
                     ? "Renew for 3 Days"
                     : confirm.action === "remove"
                       ? "Hide Post"
-                      : "Delete Permanently"}
+                      : confirm.action === "notify_empty"
+                        ? "Notify donor"
+                        : "Delete Permanently"}
               </button>
             </div>
           </form>

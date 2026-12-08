@@ -482,3 +482,11 @@ export function buildCartSummary(items: CartItemView[]): CartSummary {
     hasIssues: invalidRowCount > 0,
   };
 }
+
+export function cartHasPhysicalItems(
+  summary: Pick<CartSummary, "groups">
+): boolean {
+  return summary.groups.some((group) =>
+    group.items.some((item) => item.isService !== true)
+  );
+}

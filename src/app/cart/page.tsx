@@ -5,6 +5,8 @@ import { CartClient } from "@/components/cart/CartClient";
 import { getCartPageData } from "@/lib/buyer/cart-data";
 import { getSessionSummary } from "@/lib/supabase/server";
 
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
   title: "Shopping Cart",
   description: "Review items grouped by UMSKAL campus sellers before checkout.",

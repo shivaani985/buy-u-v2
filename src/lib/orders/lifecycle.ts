@@ -93,7 +93,7 @@ export function isUnpaidOrderCancellable(
     {
       status: input.status,
       paymentStatus: input.paymentStatus,
-      paymentDeadline: input.paymentDeadline,
+      // A local deadline does not resolve a held payment.
       hasFinancialIssue: input.hasFinancialIssue,
       refundStatus: input.refundStatus,
     },
@@ -247,4 +247,26 @@ export function getOrderTimelineSteps(
     { key: "in_progress", label: "In Progress", done: paid, active: !reviewing && (status === "paid" || status === "handed_over"), timestamp: paidAt },
     { key: "completed", label: "Completed", done: completed, active: !reviewing && status === "completed", timestamp: completedAt },
   ];
+}
+
+export function shouldShowSafeCollectionReminder(input: {
+  isServiceOrder: boolean;
+  items: Array<{ isService: boolean }>;
+  status: string;
+  paymentVerified: boolean;
+  reviewing: boolean;
+  blocked: boolean;
+  refundStatus?: string | null;
+  refundType?: string | null;
+}): boolean {
+  if (input.isServiceOrder || !input.items.some((item) => !item.isService)) {
+    return false;
+  }
+  if (!input.paymentVerified || input.reviewing || input.blocked) {
+    return false;
+  }
+  if (input.refundStatus === "succeeded" && input.refundType === "full") {
+    return false;
+  }
+  return input.status === "paid" || input.status === "handed_over";
 }

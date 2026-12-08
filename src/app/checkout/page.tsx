@@ -8,7 +8,8 @@ import {
   filterCartSummaryByIds,
 } from "@/lib/buyer/checkout";
 import { isValidUuid } from "@/lib/buyer/validation";
-import { getSessionSummary } from "@/lib/supabase/server";
+import type { CheckoutCouponsPayload } from "@/lib/rewards";
+import { createSupabaseServerClient, getSessionSummary } from "@/lib/supabase/server";
 
 export const metadata: Metadata = {
   title: "Checkout",
@@ -70,6 +71,27 @@ export default async function CheckoutPage({
   const filteredSummary = filterCartSummaryByIds(summary, effectiveSelectedIds);
   const preparation = buildCheckoutPreparation(filteredSummary);
   const pageError = error || selectionError;
+
+  let initialCoupons: CheckoutCouponsPayload = {
+    discounted_checkout: false,
+    eligible_member: false,
+    coupons: [],
+  };
+  if (eligibility.eligible && !pageError && preparation.totalRowCount > 0) {
+    const supabase = await createSupabaseServerClient();
+    if (supabase) {
+      const { data: couponData } = await supabase.rpc("get_checkout_reward_coupons", {
+        p_cart_item_ids:
+          effectiveSelectedIds && effectiveSelectedIds.length > 0
+            ? effectiveSelectedIds
+            : null,
+        p_offer_id: null,
+      });
+      if (couponData && typeof couponData === "object") {
+        initialCoupons = couponData as CheckoutCouponsPayload;
+      }
+    }
+  }
 
   const profile = session.profile;
   const roleLabel =
@@ -167,6 +189,7 @@ export default async function CheckoutPage({
           <CheckoutClient
             initialPreparation={preparation}
             selectedCartItemIds={effectiveSelectedIds}
+            initialCoupons={initialCoupons}
             buyer={{
               userId: eligibility.userId ?? "",
               displayName:

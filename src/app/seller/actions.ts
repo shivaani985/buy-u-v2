@@ -787,7 +787,7 @@ export async function updateListingAction(
   const [existingRes, existingVariantsRes] = await Promise.all([
     auth.supabase
       .from("listings")
-      .select("id, seller_id, status, reserved_quantity, published_at, image_paths, collection_area_id")
+      .select("id, seller_id, status, reserved_quantity, published_at, image_paths, collection_area_id, service_mode, accepting_requests")
       .eq("id", listingId)
       .maybeSingle(),
     auth.supabase
@@ -808,6 +808,8 @@ export async function updateListingAction(
     published_at: string | null;
     image_paths: string[] | null;
     collection_area_id: string | null;
+    service_mode: string | null;
+    accepting_requests: boolean | null;
   };
 
   if (existing.seller_id !== auth.userId) {
@@ -1056,6 +1058,10 @@ export async function updateListingAction(
     has_variants: validated.data.hasVariants,
     option_groups: validated.data.optionGroups,
     image_paths: finalPhotoPaths,
+    ...(validated.data.dbKind === "service" ? {
+      service_mode: existing.service_mode,
+      accepting_requests: existing.accepting_requests,
+    } : {}),
     ...(validated.data.isFood ? foodForm.payload : {}),
     rules_acknowledged: validated.data.rulesAcknowledged,
     status: validated.data.status,

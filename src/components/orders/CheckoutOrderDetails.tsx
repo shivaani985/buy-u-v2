@@ -31,7 +31,13 @@ export function CheckoutOrderDetails({ checkout, back, listSuffix, serverNow }: 
     <OrderDetailsLayout back={back} backLabel="Back to My Orders" code={checkout.checkoutCode} name={checkout.orders.length > 1 ? "Shared checkout" : "Checkout"}
       date={checkout.createdAt} badge={presentation.badge}
       aside={<OrderSection title="Payment summary">
-        <OrderAmounts subtotal={checkout.combinedSubtotalSen} fpxFee={checkout.fpxFeeSen} total={checkout.totalPaidSen} totalLabel="Checkout total" />
+        <OrderAmounts
+          subtotal={checkout.combinedSubtotalSen}
+          discount={checkout.discountSen}
+          fpxFee={checkout.fpxFeeSen}
+          total={checkout.totalPaidSen}
+          totalLabel="Checkout total"
+        />
         <p className="mt-3 text-sm text-ink-secondary">ToyyibPay FPX Sandbox</p>
         {checkout.transactionRef && <p className="mt-1 break-all text-sm text-ink-secondary">Transaction reference {checkout.transactionRef}</p>}
         {!reviewing && !["paid", "cancelled"].includes(effectiveStatus) && <div className="mt-3">

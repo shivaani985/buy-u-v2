@@ -19,6 +19,7 @@ import {
   createSupabaseServerClient,
   getSessionSummary,
 } from "@/lib/supabase/server";
+import type { CheckoutCouponsPayload } from "@/lib/rewards";
 
 export interface RevalidateCheckoutResult {
   ok: boolean;
@@ -105,7 +106,55 @@ function mapCheckoutRpcError(rawMessage: string): string {
   ) {
     return "One or more service attachments could not be verified. Re-upload or remove them and try again.";
   }
+  if (rawMessage.includes("DISCOUNTED_CHECKOUT_DISABLED")) {
+    return "Rewards coupons are currently unavailable for checkout.";
+  }
+  if (rawMessage.includes("COUPON_NOT_AVAILABLE") || rawMessage.includes("COUPON_NOT_FOUND")) {
+    return "The selected coupon is no longer available. Remove it or choose another coupon.";
+  }
+  if (rawMessage.includes("COUPON_EXPIRED")) {
+    return "The selected coupon has expired. Remove it or choose another coupon.";
+  }
+  if (rawMessage.includes("COUPON_MIN_SPEND_NOT_MET") || rawMessage.includes("COUPON_NO_ELIGIBLE_ITEMS")) {
+    return "Your selected items no longer meet the coupon's minimum eligible spend.";
+  }
+  if (rawMessage.includes("COUPON_EXCEEDS_ELIGIBLE_SUBTOTAL")) {
+    return "The selected coupon exceeds the eligible merchandise subtotal.";
+  }
   return "Could not create your checkout right now. Please refresh and try again.";
+}
+
+export async function getCheckoutCouponsAction(input: {
+  selectedCartItemIds?: string[] | null;
+  offerId?: string | null;
+}): Promise<{ ok: boolean; data: CheckoutCouponsPayload; error?: string }> {
+  const empty: CheckoutCouponsPayload = {
+    discounted_checkout: false,
+    eligible_member: false,
+    coupons: [],
+  };
+  const session = await getSessionSummary();
+  const eligibility = evaluateBuyerEligibility(session);
+  if (!eligibility.eligible || !eligibility.userId) {
+    return { ok: false, data: empty, error: eligibility.reason || "Sign in required." };
+  }
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) return { ok: false, data: empty, error: "Database connection is not configured." };
+
+  const cleanIds = Array.isArray(input.selectedCartItemIds)
+    ? input.selectedCartItemIds.filter((id) => isValidUuid(id))
+    : null;
+  const offerId = input.offerId && isValidUuid(input.offerId) ? input.offerId : null;
+
+  const { data, error } = await supabase.rpc("get_checkout_reward_coupons", {
+    p_cart_item_ids: cleanIds && cleanIds.length > 0 ? cleanIds : null,
+    p_offer_id: offerId,
+  });
+
+  if (error || !data) {
+    return { ok: false, data: empty, error: "Could not load your Rewards coupons." };
+  }
+  return { ok: true, data: data as CheckoutCouponsPayload };
 }
 
 export async function revalidateCheckoutAction(
@@ -158,6 +207,7 @@ export async function startCartToyyibPayCheckoutAction(input: {
   priceSnapshots: Record<string, number>;
   serviceDetails?: Record<string, ServiceCheckoutDetailInput>;
   selectedCartItemIds?: string[] | null;
+  voucherId?: string | null;
 }): Promise<UnifiedCheckoutActionResult> {
   const session = await getSessionSummary();
   const { eligibility, summary, error } = await getCartPageData(session);
@@ -192,7 +242,7 @@ export async function startCartToyyibPayCheckoutAction(input: {
   const { data: existingSessionRow } = await supabase
     .from("checkout_sessions")
     .select(
-      "id,checkout_code,source,combined_subtotal_sen,fpx_fee_sen,total_paid_sen,status,payment_deadline"
+      "id,checkout_code,source,combined_subtotal_sen,discount_sen,fpx_fee_sen,total_paid_sen,status,payment_deadline"
     )
     .eq("buyer_id", eligibility.userId)
     .eq("source", "cart")
@@ -284,6 +334,14 @@ export async function startCartToyyibPayCheckoutAction(input: {
       }
     }
 
+    const cleanVoucherId =
+      typeof input.voucherId === "string" && input.voucherId.trim().length > 0
+        ? input.voucherId.trim()
+        : null;
+    if (cleanVoucherId && !isValidUuid(cleanVoucherId)) {
+      return { ok: false, error: "Invalid coupon reference." };
+    }
+
     const rpcArgs: Record<string, unknown> = {
       p_idempotency_key: key,
       p_service_details:
@@ -294,6 +352,9 @@ export async function startCartToyyibPayCheckoutAction(input: {
     // Always pass exact reviewed IDs for new UI checkouts; omit only for legacy callers
     if (cleanSelectedIds !== null) {
       rpcArgs.p_cart_item_ids = cleanSelectedIds;
+    }
+    if (cleanVoucherId !== null) {
+      rpcArgs.p_voucher_id = cleanVoucherId;
     }
 
     const { data: checkoutRow, error: rpcErr } = await supabase.rpc(
@@ -325,7 +386,13 @@ export async function startCartToyyibPayCheckoutAction(input: {
       };
     }
 
-    typedSession = firstSession;
+    typedSession = {
+      ...firstSession,
+      discount_sen:
+        Number(firstSession.combined_subtotal_sen) +
+        Number(firstSession.fpx_fee_sen) -
+        Number(firstSession.total_paid_sen),
+    };
   }
 
   const { data: childOrders } = await supabase
@@ -402,7 +469,7 @@ export async function retryCheckoutSandboxBillAction(
   const { data: checkoutRow, error: csErr } = await supabase
     .from("checkout_sessions")
     .select(
-      "id, checkout_code, combined_subtotal_sen, fpx_fee_sen, total_paid_sen, status, payment_deadline"
+      "id, checkout_code, combined_subtotal_sen, discount_sen, fpx_fee_sen, total_paid_sen, status, payment_deadline"
     )
     .eq("id", checkoutSessionId)
     .eq("buyer_id", eligibility.userId)
@@ -552,7 +619,8 @@ export async function retryOrderSandboxBillAction(
  * and creates/reuses its single ToyyibPay Sandbox FPX bill (RM 1.00 FPX fee).
  */
 export async function startOfferToyyibPayCheckoutAction(
-  offerId: string
+  offerId: string,
+  voucherId?: string | null
 ): Promise<UnifiedCheckoutActionResult> {
   const session = await getSessionSummary();
   const eligibility = evaluateBuyerEligibility(session);
@@ -560,17 +628,30 @@ export async function startOfferToyyibPayCheckoutAction(
     return { ok: false, error: eligibility.reason || "Sign in to pay." };
   }
 
+  const cleanVoucherId =
+    typeof voucherId === "string" && voucherId.trim().length > 0
+      ? voucherId.trim()
+      : null;
+  if (cleanVoucherId && !isValidUuid(cleanVoucherId)) {
+    return { ok: false, error: "Invalid coupon reference." };
+  }
+
   const supabase = await createSupabaseServerClient();
   if (!supabase) {
     return { ok: false, error: "Database connection is not configured." };
   }
 
+  const offerRpcArgs: Record<string, unknown> = {
+    p_offer_id: offerId,
+    p_idempotency_key: `offer-${offerId}`,
+  };
+  if (cleanVoucherId) {
+    offerRpcArgs.p_voucher_id = cleanVoucherId;
+  }
+
   const { data: checkoutRow, error: rpcErr } = await supabase.rpc(
     "create_offer_checkout_atomic",
-    {
-      p_offer_id: offerId,
-      p_idempotency_key: `offer-${offerId}`,
-    }
+    offerRpcArgs
   );
 
   const firstSession = (
@@ -584,7 +665,13 @@ export async function startOfferToyyibPayCheckoutAction(
     };
   }
 
-  const typedSession = firstSession;
+  const typedSession: EnsureCheckoutSessionInput = {
+    ...firstSession,
+    discount_sen:
+      Number(firstSession.combined_subtotal_sen) +
+      Number(firstSession.fpx_fee_sen) -
+      Number(firstSession.total_paid_sen),
+  };
   const buyerName =
     session.profile?.display_name?.trim() ||
     session.profile?.full_name?.trim() ||

@@ -12,6 +12,16 @@ import { computeCommunityImpact, computeRatingSummary } from "../marketplace/pha
 
 export type AnalyticsRangeKey = "7d" | "30d" | "90d" | "this_month" | "all" | "custom";
 
+export interface StudentBusinessParticipation {
+  totalBusinessSellers: number;
+  newSuccessfulSellers: number;
+  returningSuccessfulSellers: number;
+  noCompletedSalesSellers: number;
+  newSuccessfulPct: number;
+  returningSuccessfulPct: number;
+  noCompletedSalesPct: number;
+}
+
 export interface AnalyticsDateWindow {
   key: AnalyticsRangeKey;
   startMs: number | null;
@@ -168,6 +178,7 @@ export interface AnalyticsDatasetInput {
     kind: string;
     category_id: string;
     is_food: boolean;
+    availability_mode?: string | null;
     has_variants?: boolean;
     image_paths?: string[] | null;
     quantity: number;
@@ -655,6 +666,8 @@ export function computeAdminPlatformAnalytics(
   // An earlier pre-loved sale NEVER disqualifies a seller's first Student Business sale.
   const earliestCompletedAnyBySeller = new Map<string, number>();
   const earliestCompletedBusinessBySeller = new Map<string, number>();
+  const qualifyingBizSaleBeforePeriod = new Set<string>();
+  const qualifyingBizSaleInPeriod = new Set<string>();
   for (const o of verifiedOrdersAll) {
     if (o.status !== "completed") continue;
     const ts = Date.parse(o.completed_at ?? o.paid_at ?? o.created_at);
@@ -671,6 +684,28 @@ export function computeAdminPlatformAnalytics(
       const prevBiz = earliestCompletedBusinessBySeller.get(o.seller_id);
       if (prevBiz === undefined || ts < prevBiz) {
         earliestCompletedBusinessBySeller.set(o.seller_id, ts);
+      }
+      if (!adminIdSet.has(o.seller_id)) {
+        const refProd = refundByOrder.get(o.id)?.product ?? 0;
+        const netOrd = Math.max(0, o.subtotal_sen - refProd);
+        const lineNetSales = allocateProportionalSen(
+          netOrd,
+          items.map((it) => it.unit_sen * it.quantity)
+        );
+        let bizNetSen = 0;
+        for (let idx = 0; idx < items.length; idx += 1) {
+          const oi = items[idx]!;
+          if (oi.listing_id && studentBusinessListingIds.has(oi.listing_id) && !oi.is_service) {
+            bizNetSen += lineNetSales[idx] ?? 0;
+          }
+        }
+        if (bizNetSen > 0) {
+          if (window.startMs !== null && ts < window.startMs) {
+            qualifyingBizSaleBeforePeriod.add(o.seller_id);
+          } else if ((window.startMs === null || ts >= window.startMs) && ts <= window.endMs) {
+            qualifyingBizSaleInPeriod.add(o.seller_id);
+          }
+        }
       }
     }
   }
@@ -698,7 +733,7 @@ export function computeAdminPlatformAnalytics(
   const activeBusinessSellersInPeriod = new Set<string>();
   let studentBusinessSalesSen = 0;
   let studentBusinessEarningsSen = 0;
-  let studentBusinessOrders = 0;
+  let completedStudentBusinessOrders = 0;
   let preLovedCompletedTransactions = 0;
 
   for (const o of periodOrders) {
@@ -747,7 +782,7 @@ export function computeAdminPlatformAnalytics(
       activeBusinessSellersInPeriod.add(o.seller_id);
       studentBusinessSalesSen += bizSales;
       studentBusinessEarningsSen += bizEarns;
-      studentBusinessOrders += 1;
+      if (o.status === "completed") completedStudentBusinessOrders += 1;
     }
     if (hasPreLovedItem && o.status === "completed") {
       preLovedCompletedTransactions += 1;
@@ -799,6 +834,50 @@ export function computeAdminPlatformAnalytics(
   const verifiedCheckoutKeys = new Set(
     periodOrders.map((o) => (o.checkout_session_id ? `cs:${o.checkout_session_id}` : `ord:${o.id}`))
   );
+
+  // Student Business Participation cohort: non-admin sellers with published business listings
+  // created by period end, unioned with sellers who completed a qualifying business sale in period
+  // (ensuring archived/removed listings with qualifying period sales are never excluded).
+  const businessSellerCohort = new Set<string>(qualifyingBizSaleInPeriod);
+  for (const l of data.listings) {
+    if (l.kind !== "business" || l.status !== "published" || adminIdSet.has(l.seller_id)) continue;
+    const createdTs = Date.parse(l.created_at);
+    if (!Number.isNaN(createdTs) && createdTs > window.endMs) continue;
+    businessSellerCohort.add(l.seller_id);
+  }
+  let newSuccessfulSellers = 0;
+  let returningSuccessfulSellers = 0;
+  let noCompletedSalesSellers = 0;
+  for (const sellerId of businessSellerCohort) {
+    if (qualifyingBizSaleInPeriod.has(sellerId)) {
+      if (qualifyingBizSaleBeforePeriod.has(sellerId)) {
+        returningSuccessfulSellers += 1;
+      } else {
+        newSuccessfulSellers += 1;
+      }
+    } else {
+      noCompletedSalesSellers += 1;
+    }
+  }
+  const totalBusinessSellers =
+    newSuccessfulSellers + returningSuccessfulSellers + noCompletedSalesSellers;
+  const [newSuccessfulPct, returningSuccessfulPct, noCompletedSalesPct] =
+    totalBusinessSellers > 0
+      ? allocateProportionalSen(100, [
+          newSuccessfulSellers,
+          returningSuccessfulSellers,
+          noCompletedSalesSellers,
+        ])
+      : [0, 0, 0];
+  const businessParticipation: StudentBusinessParticipation = {
+    totalBusinessSellers,
+    newSuccessfulSellers,
+    returningSuccessfulSellers,
+    noCompletedSalesSellers,
+    newSuccessfulPct: newSuccessfulPct ?? 0,
+    returningSuccessfulPct: returningSuccessfulPct ?? 0,
+    noCompletedSalesPct: noCompletedSalesPct ?? 0,
+  };
 
   return {
     overview: {
@@ -874,7 +953,7 @@ export function computeAdminPlatformAnalytics(
       firstTimeSuccessfulBusinessSellers,
       preLovedSellersCount: preLovedSellers.size,
       activeServiceProviders: serviceProviders.size,
-      completedStudentBusinessOrders: studentBusinessOrders,
+      completedStudentBusinessOrders,
       studentBusinessSalesSen,
       studentBusinessEarningsSen,
       avgEarningsPerBusinessSellerSen:
@@ -885,6 +964,7 @@ export function computeAdminPlatformAnalytics(
       preLovedCompletedTransactions,
       donorsCount: community.activeDonors,
       donatedUnits: community.totalUnitsDonated,
+      businessParticipation,
     },
   };
 }

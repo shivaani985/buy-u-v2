@@ -439,7 +439,7 @@ export async function getProductDetailData(
       : Promise.resolve({ data: null, error: null }),
     supabase
       .from("public_profiles")
-      .select("id,display_name,faculty,university_role")
+      .select("id,display_name")
       .eq("id", row.seller_id)
       .maybeSingle(),
     supabase
@@ -499,8 +499,6 @@ export async function getProductDetailData(
 
   const sellerProfile = profileRes.data as {
     display_name?: string | null;
-    faculty?: string | null;
-    university_role?: string | null;
   } | null;
   const storefront = storefrontRes.data as {
     shop_name?: string | null;
@@ -513,9 +511,7 @@ export async function getProductDetailData(
     storefront?.shop_name?.trim() ||
     "UMSKAL Student";
   const sellerBadge =
-    sellerProfile?.university_role === "staff"
-      ? "Verified UMS Staff"
-      : "Verified UMS Student";
+    "Verified UMS Student";
   const logoUrl = resolvePublicStorageUrl(
     "listings",
     storefront?.logo_path ?? null,
@@ -594,7 +590,7 @@ export async function getProductDetailData(
         shopName: storefront?.shop_name?.trim() || null,
         shopDescription: storefront?.description?.trim() || null,
         logoUrl,
-        faculty: sellerProfile?.faculty?.trim() || null,
+        faculty: null,
         badge: sellerBadge,
       },
       createdAt: row.created_at,

@@ -51,6 +51,8 @@ export interface OrderListEntry {
   sellerLogoUrl?: string | null;
   status: string;
   createdAt: string;
+  subtotal?: number;
+  discount?: number;
   amount: number;
   deadline: string | null;
   paymentStatus?: string | null;
@@ -67,6 +69,7 @@ export interface OrderListEntry {
   checkout?: {
     groups: Array<{ id: string; name: string; items: OrderDisplayItem[] }>;
     subtotal: number;
+    discount?: number;
     fee: number;
     childCodes: string[];
   };
@@ -634,9 +637,25 @@ export function OrderList({
                       <div className="text-xs text-[#6B6779]">
                         {entry.checkout ? (
                           <p className="mb-0.5">
-                            Subtotal {formatSenToRm(entry.checkout.subtotal)}{" "}
+                            Subtotal {formatSenToRm(entry.checkout.subtotal)}
+                            {entry.checkout.discount && entry.checkout.discount > 0 ? (
+                              <>
+                                {" "}&middot;{" "}
+                                <span className="font-semibold text-[#008386]">
+                                  Coupon - {formatSenToRm(entry.checkout.discount)}
+                                </span>
+                              </>
+                            ) : null}{" "}
                             &middot; FPX fee{" "}
                             {formatSenToRm(entry.checkout.fee)}
+                          </p>
+                        ) : entry.discount && entry.discount > 0 ? (
+                          <p className="mb-0.5">
+                            Subtotal {formatSenToRm(entry.subtotal ?? entry.amount + entry.discount)}{" "}
+                            &middot;{" "}
+                            <span className="font-semibold text-[#008386]">
+                              Coupon - {formatSenToRm(entry.discount)}
+                            </span>
                           </p>
                         ) : null}
                         <p className="flex items-baseline gap-2">

@@ -8,7 +8,7 @@ import styles from "./seller-cta.module.css";
 
 const artwork = "/images/home/seller-cta-";
 
-export function SellerCta() {
+export function SellerCta({ marketplaceHref }: { marketplaceHref?: string }) {
   const [guideOpen, setGuideOpen] = useState(false);
 
   return (
@@ -27,18 +27,22 @@ export function SellerCta() {
 
       <div className={styles.panel}>
         <div className={styles.copy}>
-          <p className={styles.eyebrow}>START SELLING ON BUY-U</p>
+          <p className={styles.eyebrow}>
+            {marketplaceHref ? "SUPPORT STUDENT ENTREPRENEURSHIP" : "START SELLING ON BUY-U"}
+          </p>
           <h2 id="seller-cta-heading" className={styles.heading}>
-            Turn your extra items into <em>opportunity.</em>
+            {marketplaceHref ? "Support student businesses on campus." : <>Turn your extra items into <em>opportunity.</em></>}
           </h2>
           <p className={styles.description}>
-            List textbooks, snacks, handmade items and campus services for the UMSKAL community.
+            {marketplaceHref
+              ? "Discover products, food, and services offered by the UMSKAL student community."
+              : "List textbooks, snacks, handmade items and campus services for the UMSKAL community."}
           </p>
           <div className={styles.actions}>
-            <Link href="/sell" className={`bu-press ${styles.action} ${styles.primary}`}>
-              Start Selling <ArrowRight size={18} aria-hidden="true" />
+            <Link href={marketplaceHref ?? "/sell"} className={`bu-press ${styles.action} ${styles.primary}`}>
+              {marketplaceHref ? "Explore Marketplace" : "Start Selling"} <ArrowRight size={18} aria-hidden="true" />
             </Link>
-            <button
+            {!marketplaceHref && <button
               type="button"
               className={`bu-press ${styles.action} ${styles.secondary}`}
               aria-expanded={guideOpen}
@@ -46,7 +50,7 @@ export function SellerCta() {
               onClick={() => setGuideOpen((open) => !open)}
             >
               <CirclePlay size={19} aria-hidden="true" /> How It Works
-            </button>
+            </button>}
           </div>
         </div>
 
@@ -60,12 +64,12 @@ export function SellerCta() {
           className={styles.mascot}
         />
 
-        <ol id="seller-cta-guide" className={styles.guide} hidden={!guideOpen}>
+        {!marketplaceHref && <ol id="seller-cta-guide" className={styles.guide} hidden={!guideOpen}>
           <li><strong>Create a listing.</strong> Add details, photos and pricing for your item or service.</li>
           <li><strong>Receive orders.</strong> Track purchases and service orders in Seller Hub.</li>
           <li><strong>Fulfil the order.</strong> Arrange campus collection or complete the agreed service.</li>
           <li><strong>Track earnings.</strong> Eligible earnings become available after buyer protection. Withdrawals are simulated.</li>
-        </ol>
+        </ol>}
       </div>
     </section>
   );

@@ -1,6 +1,7 @@
 import { headers } from "next/headers";
 import {
   buildToyyibPayCreateBillPayload,
+  evaluateAuthoritativeNonpayment,
   evaluateToyyibPayVerification,
   TOYYIBPAY_SANDBOX_BASE_URL,
   type ToyyibPayTransactionRecord,
@@ -75,6 +76,39 @@ class ToyyibPayDefiniteError extends Error {
   }
 }
 
+class ToyyibPayTransactionEvidenceError extends Error {
+  constructor(readonly reason: "no-data" | "invalid-response") {
+    super(reason);
+  }
+}
+
+function parseToyyibPayTransactionResponse(body: string): unknown[] {
+  if (body.trim() === "No data found!") {
+    // ToyyibPay can return no rows when a key does not own the bill.
+    throw new ToyyibPayTransactionEvidenceError("no-data");
+  }
+  let data: unknown;
+  try { data = JSON.parse(body); } catch {
+    throw new ToyyibPayTransactionEvidenceError("invalid-response");
+  }
+  if (!Array.isArray(data) || data.length >= 5000 || data.some(row => !row || typeof row !== "object" || Array.isArray(row))) {
+    throw new ToyyibPayTransactionEvidenceError("invalid-response");
+  }
+  return data;
+}
+
+function unavailablePaymentMessage(error: unknown, deadline: string | null): string {
+  const reason = error instanceof ToyyibPayTransactionEvidenceError ? error.reason : "request-failed";
+  console.warn("ToyyibPay transaction verification unavailable", { reason });
+  const expired = deadline !== null && Date.now() >= Date.parse(deadline);
+  if (reason === "no-data") {
+    return expired
+      ? "The payment window has expired. ToyyibPay returned no verifiable transaction data, so the reservation is still held."
+      : "ToyyibPay returned no verifiable transaction data. Check Payment Status before attempting payment again.";
+  }
+  return "Could not verify the transaction with ToyyibPay right now. Please try again.";
+}
+
 async function postToyyibPayForm(
   endpointPath: string,
   formFields: Record<string, string | number>
@@ -106,6 +140,9 @@ async function postToyyibPayForm(
     if (!res.ok) {
       throw new Error(`ToyyibPay Sandbox HTTP ${res.status}`);
     }
+    if (endpointPath === "/index.php/api/getBillTransactions") {
+      return parseToyyibPayTransactionResponse(await res.text());
+    }
     return await res.json();
   } finally {
     clearTimeout(timeout);
@@ -136,16 +173,19 @@ export async function createToyyibPaySandboxBill(
   };
 }
 
-export async function fetchToyyibPayBillTransactions(
-  billCode: string
-): Promise<ToyyibPayTransactionRecord[]> {
+function fetchRawToyyibPayBillTransactions(billCode: string): Promise<unknown> {
   const config = getToyyibPaySandboxConfig();
-  const raw = await postToyyibPayForm("/index.php/api/getBillTransactions", {
+  return postToyyibPayForm("/index.php/api/getBillTransactions", {
     userSecretKey: config.secretKey,
     billCode: billCode.trim(),
   });
+}
 
-  if (!Array.isArray(raw)) return [];
+export async function fetchToyyibPayBillTransactions(
+  billCode: string
+): Promise<ToyyibPayTransactionRecord[]> {
+  const raw = await fetchRawToyyibPayBillTransactions(billCode);
+  if (!Array.isArray(raw)) throw new ToyyibPayTransactionEvidenceError("invalid-response");
 
   return raw
     .filter((row): row is Record<string, unknown> => Boolean(row && typeof row === "object"))
@@ -408,6 +448,7 @@ export interface EnsureCheckoutSessionInput {
   id: string;
   checkout_code: string;
   combined_subtotal_sen: number;
+  discount_sen?: number | null;
   fpx_fee_sen: number;
   total_paid_sen: number;
   status: string;
@@ -565,6 +606,7 @@ export async function ensureSandboxBillForCheckoutSession(input: {
       orderCode: session.checkout_code,
       itemCount: Math.max(1, input.itemCount),
       subtotalSen: session.combined_subtotal_sen,
+      discountSen: Number(session.discount_sen ?? 0),
       fpxFeeSen: session.fpx_fee_sen,
       totalPaidSen: session.total_paid_sen,
       buyerName: input.buyerName,
@@ -654,6 +696,10 @@ async function getBillResumeError(billCode: string, reference: string, deadline:
   if (result.outcome === "confirmed_paid" || result.outcome === "already_paid") {
     return "Payment has already been verified. View your orders for the latest status.";
   }
+  if (result.outcome === "late_payment_resolved") {
+    return "Late payment was already resolved and refunded. No further payment is required.";
+  }
+  if (result.outcome === "unavailable") return result.message;
   if (result.outcome === "expired" || (deadline && Date.now() >= Date.parse(deadline))) {
     return "Payment window has expired.";
   }
@@ -670,6 +716,7 @@ export interface ReconcileBillOutcome {
     | "confirmed_paid"
     | "already_paid"
     | "late_payment_reconciliation"
+    | "late_payment_resolved"
     | "failed"
     | "pending"
     | "expired"
@@ -683,7 +730,13 @@ export interface ReconcileBillOutcome {
   message: string;
 }
 
-function getTerminalPaymentState(state: { paymentStatus?: string | null; paid: boolean; expired: boolean }) {
+export function getTerminalPaymentState(state: { paymentStatus?: string | null; paid: boolean; expired: boolean }) {
+  if (state.paymentStatus === "late_payment_refunded") {
+    return {
+      outcome: "late_payment_resolved",
+      message: "Late payment was already resolved and refunded. No further payment is required.",
+    } as const;
+  }
   if (state.paymentStatus === "late_payment_review") {
     return { outcome: "late_payment_reconciliation", message: "Payment under review. Please do not make another payment." } as const;
   }
@@ -740,14 +793,14 @@ export async function verifyAndReconcileBillPayment(input: {
     let transactions: ToyyibPayTransactionRecord[];
     try {
       transactions = await fetchToyyibPayBillTransactions(billCode);
-    } catch {
+    } catch (error) {
       return {
         ok: false,
         outcome: "unavailable",
         checkoutSessionId: sessionRow.id,
         checkoutCode: sessionRow.checkout_code,
         orderCode: sessionRow.checkout_code,
-        message: "Could not verify the transaction with ToyyibPay right now. Please try again.",
+        message: unavailablePaymentMessage(error, sessionRow.payment_deadline),
       };
     }
 
@@ -756,10 +809,11 @@ export async function verifyAndReconcileBillPayment(input: {
         t.billCode === billCode &&
         t.billExternalReferenceNo === sessionRow.checkout_code
     );
+    // Priority: "1" (paid) > "2"/"4" (pending/unresolved) > "3" (failed)
     const chosenTx =
       matching.find((t) => t.billpaymentStatus === "1") ??
+      matching.find((t) => t.billpaymentStatus === "2" || t.billpaymentStatus === "4") ??
       matching.find((t) => t.billpaymentStatus === "3") ??
-      matching.find((t) => t.billpaymentStatus === "2") ??
       null;
 
     if (!chosenTx) {
@@ -931,6 +985,17 @@ export async function verifyAndReconcileBillPayment(input: {
           "Payment under review. Please do not make another payment.",
       };
     }
+    if (normalized === "late_payment_resolved") {
+      return {
+        ok: true,
+        outcome: "late_payment_resolved",
+        checkoutSessionId: sessionRow.id,
+        checkoutCode: sessionRow.checkout_code,
+        orderCode: sessionRow.checkout_code,
+        message:
+          "Late payment was already resolved and refunded. No further payment is required.",
+      };
+    }
 
     return {
       ok: false,
@@ -980,13 +1045,13 @@ export async function verifyAndReconcileBillPayment(input: {
   let transactions: ToyyibPayTransactionRecord[];
   try {
     transactions = await fetchToyyibPayBillTransactions(billCode);
-  } catch {
+  } catch (error) {
     return {
       ok: false,
       outcome: "unavailable",
       orderId: orderRow.id,
       orderCode: orderRow.order_code,
-      message: "Could not verify the transaction with ToyyibPay right now. Please try again.",
+      message: unavailablePaymentMessage(error, orderRow.payment_deadline),
     };
   }
 
@@ -1172,4 +1237,139 @@ export async function verifyAndReconcileBillPayment(input: {
     orderCode: orderRow.order_code,
     message: `Unexpected confirmation outcome: ${normalized}`,
   };
+}
+
+/**
+ * Calls ToyyibPay Sandbox `inactiveBill` to prevent further payment attempts on
+ * a cancelled checkout bill before checking unfiltered transactions for coupon release.
+ */
+export async function inactivateToyyibPaySandboxBill(
+  billCode: string
+): Promise<{ ok: boolean; raw?: unknown; error?: string }> {
+  const config = getToyyibPaySandboxConfig();
+  if (!config.configured) {
+    return { ok: false, error: "ToyyibPay Sandbox is not configured." };
+  }
+  try {
+    const raw = await postToyyibPayForm("/index.php/api/inactiveBill", {
+      secretKey: config.secretKey,
+      billCode: billCode.trim(),
+    });
+    const first = Array.isArray(raw) ? (raw.length === 1 ? raw[0] : null) : raw;
+    const statusText =
+      first && typeof first === "object" && typeof (first as { status?: unknown }).status === "string"
+        ? (first as { status: string }).status.trim().toLowerCase()
+        : "";
+    const resultText =
+      first && typeof first === "object" && typeof (first as { result?: unknown }).result === "string"
+        ? (first as { result: string }).result.trim().toLowerCase()
+        : "";
+    const confirmedInactive =
+      (statusText === "success" && (resultText === "bill status changed to inactive" || resultText === "bill inactivated")) ||
+      (statusText === "failed" && resultText === "bill is inactive");
+    return { ok: confirmedInactive, raw };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Could not deactivate ToyyibPay bill.",
+    };
+  }
+}
+
+/**
+ * Releases a reserved Rewards coupon ONLY after authoritative nonpayment confirmation:
+ * - No bill created (`bill_creation_state === 'not_started' && !billCode`), OR
+ * - Existing bill confirmed inactive/expired AND fresh unfiltered `getBillTransactions`
+ *   confirms zero paid ("1"), pending ("2", "4"), or unknown status transactions.
+ */
+export async function releaseReservedCouponIfNonpaymentConclusive(input: {
+  checkoutSessionId: string;
+  checkoutCode: string;
+  billCode: string | null;
+  billState: string | null;
+  paymentDeadline: string | null;
+  providerProof?: Extract<Awaited<ReturnType<typeof checkToyyibPayFinalNonpayment>>, { conclusive: true }>;
+}): Promise<{ released: boolean; outcome: string }> {
+  const service = getServerServiceClient();
+  if (!service) return { released: false, outcome: "service_unavailable" };
+
+  if (!input.billCode && (input.billState === "not_started" || input.billState === "failed")) {
+    const { data, error } = await service.rpc(
+      "release_reserved_coupon_after_nonpayment_atomic",
+      {
+        p_checkout_session_id: input.checkoutSessionId,
+        p_evidence_type: "no_bill_created_cancelled",
+        p_bill_code: null,
+        p_provider_checked_at: null,
+        p_evidence: { reason: "cancelled_before_bill_creation" },
+      }
+    );
+    if (error) return { released: false, outcome: "retained_error" };
+    return {
+      released: data === "released_available" || data === "expired_after_nonpayment",
+      outcome: String(data ?? "no_reserved_voucher"),
+    };
+  }
+
+  if (!input.billCode || input.billCode.startsWith("creating:")) {
+    return { released: false, outcome: "retained_uncertain_bill" };
+  }
+
+  const proof = input.providerProof ?? await checkToyyibPayFinalNonpayment({ billCode: input.billCode, checkoutCode: input.checkoutCode });
+  if (!proof.conclusive) return { released: false, outcome: proof.outcome };
+
+  const { data, error } = await service.rpc(
+    "release_reserved_coupon_after_nonpayment_atomic",
+    {
+      p_checkout_session_id: input.checkoutSessionId,
+      p_evidence_type: "provider_bill_final_nonpayment",
+      p_bill_code: input.billCode,
+      p_provider_checked_at: proof.checkedAt,
+      p_evidence: {
+        bill_finality_confirmed: true,
+        unfiltered_transactions_checked: true,
+        has_paid_or_pending: false,
+        transaction_count: proof.transactionCount,
+      },
+    }
+  );
+  if (error) return { released: false, outcome: "retained_error" };
+  return {
+    released: data === "released_available" || data === "expired_after_nonpayment",
+    outcome: String(data ?? "no_reserved_voucher"),
+  };
+}
+
+export async function checkToyyibPayFinalNonpayment(input: {
+  billCode: string;
+  checkoutCode: string;
+}): Promise<{ conclusive: true; checkedAt: string; transactionCount: number } | { conclusive: false; outcome: string; paidSeen?: boolean }> {
+  const inact = await inactivateToyyibPaySandboxBill(input.billCode);
+  const billFinalityConfirmed = inact.ok;
+  if (!billFinalityConfirmed) {
+    return { conclusive: false, outcome: "retained_bill_still_payable" };
+  }
+
+  let transactions: unknown[];
+  try {
+    const raw = await fetchRawToyyibPayBillTransactions(input.billCode);
+    if (!Array.isArray(raw)) return { conclusive: false, outcome: "retained_unresolved_payment" };
+    transactions = raw;
+  } catch {
+    return { conclusive: false, outcome: "retained_provider_unavailable" };
+  }
+
+  const verdict = evaluateAuthoritativeNonpayment({
+    billCode: input.billCode,
+    expectedOrderCode: input.checkoutCode,
+    billFinalityConfirmed,
+    unfilteredTransactionsChecked: true,
+    transactions,
+  });
+
+  if (!verdict.conclusive) {
+    return { conclusive: false, outcome: "retained_unresolved_payment", paidSeen: verdict.reason === "Verified successful payment found." };
+  }
+
+  return { conclusive: true, checkedAt: new Date().toISOString(), transactionCount: transactions.length };
 }

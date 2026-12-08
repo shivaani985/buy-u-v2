@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import { Fraunces, Geist } from "next/font/google";
+import { BuyUAssistantWidget } from "@/components/ai/BuyUAssistantWidget";
 import { SiteFooter } from "@/components/layout/SiteFooter";
 import { SiteHeader } from "@/components/layout/SiteHeader";
 import { NotificationToastListener } from "@/components/notifications/NotificationToastListener";
 import { getHeaderCounters } from "@/lib/header-counts";
+import { memberAvatarSrc } from "@/lib/member-avatar";
 import { getSessionSummary } from "@/lib/supabase/server";
 import "./globals.css";
 
@@ -74,9 +76,27 @@ export default async function RootLayout({
 
         <SiteFooter
           dataSource={session.source}
+          isAuthenticated={session.isAuthenticated}
           isEligibleSeller={isEligibleSeller}
           isActiveAdmin={session.isActiveAdmin}
         />
+
+        {session.isAuthenticated && session.isActiveMember && session.profile ? (
+          <BuyUAssistantWidget
+            key={session.profile.id}
+            canSell={isEligibleSeller}
+            userName={
+              session.profile.display_name ||
+              session.profile.full_name ||
+              session.email ||
+              "User"
+            }
+            userAvatarSrc={memberAvatarSrc(
+              session.profile.id,
+              session.profile.avatar_url
+            )}
+          />
+        ) : null}
       </body>
     </html>
   );

@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { AlertCircle, Clock, ExternalLink, Loader2, Tag, X } from "lucide-react";
+import { getCheckoutCouponsAction } from "@/app/checkout/actions";
+import { CheckoutCouponSelector } from "@/components/checkout/CheckoutCouponSelector";
 import {
   formatRemainingDuration,
   getOfferProposerId,
@@ -9,6 +11,7 @@ import {
   type OfferCardItem,
 } from "@/lib/messages/offers";
 import { formatSenToRm } from "@/lib/format";
+import type { CheckoutCouponsPayload } from "@/lib/rewards";
 
 interface OfferCardProps {
   offer: OfferCardItem;
@@ -25,7 +28,7 @@ interface OfferCardProps {
     offerId: string,
     amountRm: string
   ) => Promise<{ ok: boolean; error?: string }>;
-  onPay?: (offerId: string) => void;
+  onPay?: (offerId: string, voucherId?: string | null) => void;
 }
 
 function formatOfferTime(iso: string): string {
@@ -56,6 +59,31 @@ export function OfferCard({
   const [counterOpen, setCounterOpen] = useState(false);
   const [counterAmountRm, setCounterAmountRm] = useState("");
   const [counterLocalError, setCounterLocalError] = useState<string | null>(null);
+  const [couponOpen, setCouponOpen] = useState(false);
+  const [couponLoading, setCouponLoading] = useState(false);
+  const [couponError, setCouponError] = useState<string | null>(null);
+  const [couponsState, setCouponsState] = useState<CheckoutCouponsPayload | null>(null);
+  const [selectedVoucherId, setSelectedVoucherId] = useState<string | null>(null);
+
+  async function loadOfferCoupons() {
+    setCouponLoading(true);
+    setCouponError(null);
+    try {
+      const res = await getCheckoutCouponsAction({ offerId: offer.id });
+      if (!res.ok) {
+        setCouponError(res.error || "Could not load coupons.");
+        return;
+      }
+      setCouponsState(res.data);
+      setSelectedVoucherId((prev) =>
+        prev && res.data.coupons.some((c) => c.id === prev && c.eligible) ? prev : null
+      );
+    } catch {
+      setCouponError("Network error while checking coupons.");
+    } finally {
+      setCouponLoading(false);
+    }
+  }
 
   const actor = currentUserId.toLowerCase();
   const isBuyer = offer.buyerId.toLowerCase() === actor;
@@ -187,21 +215,56 @@ export function OfferCard({
               1 unit held for 30 minutes at locked price (+ RM 1.00 FPX fee).
             </p>
             {isBuyer && onPay ? (
-              <button
-                type="button"
-                disabled={isBusy}
-                onClick={() => onPay(offer.id)}
-                className="mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#4E2A84] px-3 py-2 text-xs font-bold text-white transition hover:bg-[#3F216B] disabled:opacity-50"
-              >
-                {isBusy ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                ) : (
-                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                )}
-                <span>
-                  {isBusy ? "Opening ToyyibPay..." : "Pay with ToyyibPay FPX"}
-                </span>
-              </button>
+              <div className="mt-2 space-y-2">
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  aria-expanded={couponOpen}
+                  onClick={() => {
+                    const next = !couponOpen;
+                    setCouponOpen(next);
+                    if (next && !couponsState && !couponLoading) {
+                      void loadOfferCoupons();
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#4E2A84] underline-offset-2 hover:underline disabled:opacity-50"
+                >
+                  <Tag className="h-3 w-3" aria-hidden="true" />
+                  <span>{couponOpen ? "Hide Rewards coupon" : "Apply Rewards coupon"}</span>
+                </button>
+                {couponOpen ? (
+                  <CheckoutCouponSelector
+                    couponsState={
+                      couponsState ?? {
+                        discounted_checkout: false,
+                        eligible_member: true,
+                        coupons: [],
+                      }
+                    }
+                    selectedVoucherId={selectedVoucherId}
+                    loading={couponLoading}
+                    error={couponError}
+                    disabled={isBusy}
+                    onSelect={setSelectedVoucherId}
+                    onRetry={loadOfferCoupons}
+                  />
+                ) : null}
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => onPay(offer.id, selectedVoucherId)}
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#4E2A84] px-3 py-2 text-xs font-bold text-white transition hover:bg-[#3F216B] disabled:opacity-50"
+                >
+                  {isBusy ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                  <span>
+                    {isBusy ? "Opening ToyyibPay..." : "Pay with ToyyibPay FPX"}
+                  </span>
+                </button>
+              </div>
             ) : null}
           </div>
         ) : null}

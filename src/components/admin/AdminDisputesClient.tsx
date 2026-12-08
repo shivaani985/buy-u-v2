@@ -24,7 +24,8 @@ import {
   type DisputeResolutionType,
   type DisputeStatus,
 } from "@/lib/disputes/validation";
-import { formatSenToRm, formatShortDate } from "@/lib/format";
+import { calculateRefundBreakdown } from "@/lib/financials/policy";
+import { formatCurrencySen, formatShortDate } from "@/lib/format";
 
 interface AdminDisputesClientProps {
   disputes: AdminDisputeItemView[];
@@ -253,7 +254,7 @@ export function AdminDisputesClient({ disputes, initialDispute }: AdminDisputesC
                     </span>
                   </div>
                   <span className="font-bold text-[#14121A]">
-                    Subtotal {formatSenToRm(d.subtotalSen)} &middot;{" "}
+                    Subtotal {formatCurrencySen(d.subtotalSen)} &middot;{" "}
                     {formatShortDate(d.createdAt)}
                   </span>
                 </div>
@@ -339,7 +340,7 @@ export function AdminDisputesClient({ disputes, initialDispute }: AdminDisputesC
                               Release to Seller
                             </option>
                             <option value="full_refund">
-                              Full Refund ({formatSenToRm(d.subtotalSen)})
+                              Full Refund ({formatCurrencySen(d.subtotalSen)})
                             </option>
                             <option value="partial_refund">Partial Refund</option>
                           </select>
@@ -372,6 +373,55 @@ export function AdminDisputesClient({ disputes, initialDispute }: AdminDisputesC
                           </div>
                         ) : null}
                       </div>
+
+                      {(() => {
+                        const previewGross =
+                          resType === "full_refund"
+                            ? d.subtotalSen
+                            : resType === "partial_refund"
+                              ? partialRefund
+                              : null;
+                        if (!previewGross || previewGross <= 0) return null;
+                        const origComm =
+                          typeof d.commissionSen === "number"
+                            ? d.commissionSen
+                            : Math.round(d.subtotalSen * 0.02);
+                        const bd = calculateRefundBreakdown({
+                          subtotalSen: d.subtotalSen,
+                          discountSen: d.discountSen ?? 0,
+                          originalCommissionSen: origComm,
+                          refundAmountSen: previewGross,
+                        });
+                        return (
+                          <dl className="grid grid-cols-2 gap-x-4 gap-y-1 rounded-xl border border-[#E2E0EB] bg-[#F7F7F9] p-3 text-[11px] tabular-nums sm:grid-cols-3">
+                            <div>
+                              <dt className="text-[#4A4656]">Gross Refund</dt>
+                              <dd className="font-bold text-[#14121A]">{formatCurrencySen(bd.refundAmountSen)}</dd>
+                            </div>
+                            <div>
+                              <dt className="text-[#4A4656]">Buyer Cash Refund</dt>
+                              <dd className="font-bold text-[#027A48]">{formatCurrencySen(bd.buyerRefundSen)}</dd>
+                            </div>
+                            <div>
+                              <dt className="text-[#4A4656]">Subsidy Recovery</dt>
+                              <dd className="font-bold text-[#4E2A84]">{formatCurrencySen(bd.subsidyRecoverySen)}</dd>
+                            </div>
+                            <div>
+                              <dt className="text-[#4A4656]">Commission Reversal</dt>
+                              <dd className="font-semibold text-[#14121A]">{formatCurrencySen(bd.commissionReversalSen)}</dd>
+                            </div>
+                            <div>
+                              <dt className="text-[#4A4656]">Seller Deduction</dt>
+                              <dd className="font-semibold text-[#B42318]">{formatCurrencySen(bd.sellerDeductionSen)}</dd>
+                            </div>
+                            {bd.buyerRefundSen === 0 && bd.subsidyRecoverySen > 0 ? (
+                              <div className="col-span-full text-[11px] font-semibold text-[#4E2A84]">
+                                Zero buyer cash refund — settles via internal subsidy recovery without external payment payout.
+                              </div>
+                            ) : null}
+                          </dl>
+                        );
+                      })()}
 
                       {needsCompletion && <fieldset className="space-y-2 text-xs">
                         <label className="flex items-start gap-2">
@@ -407,7 +457,7 @@ export function AdminDisputesClient({ disputes, initialDispute }: AdminDisputesC
                     <p className="text-[11px] font-semibold text-[#4A4656]">
                       {resType === "release_to_seller"
                         ? "Eligible earnings become available for withdrawal when you record the decision."
-                        : `${resType === "full_refund" ? `Full refund of ${formatSenToRm(d.subtotalSen)}.` : partialRefund === null ? "Enter the partial refund amount." : `Partial refund of ${formatSenToRm(partialRefund)}.`} Earnings stay frozen until verified refund success.`}
+                        : `${resType === "full_refund" ? `Full refund of ${formatCurrencySen(d.subtotalSen)}.` : partialRefund === null ? "Enter the partial refund amount." : `Partial refund of ${formatCurrencySen(partialRefund)}.`} Earnings stay frozen until verified refund success.`}
                     </p>
                   ) : null}
 

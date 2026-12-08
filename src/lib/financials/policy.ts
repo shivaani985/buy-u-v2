@@ -110,9 +110,13 @@ export function isAuthoritativeOrderPaymentVerified(input: {
 
 export interface RefundBreakdown {
   originalSubtotalSen: number;
+  originalDiscountSen: number;
+  originalBuyerFundedSen: number;
   originalCommissionSen: number;
   originalSellerNetSen: number;
   refundAmountSen: number;
+  buyerRefundSen: number;
+  subsidyRecoverySen: number;
   retainedSubtotalSen: number;
   adjustedCommissionSen: number;
   adjustedSellerNetSen: number;
@@ -121,16 +125,44 @@ export interface RefundBreakdown {
 }
 
 /**
- * Computes exact integer-sen refund accounting preserving the invariant:
+ * Exact integer-sen proportional split of gross merchandise refund between
+ * buyer cash refund and platform coupon subsidy recovery.
+ * Matches SQL `buyu_rewards.calculate_coupon_refund_split` identically.
+ */
+export function calculateCouponRefundSplit(input: {
+  subtotalSen: number;
+  discountSen: number;
+  grossRefundSen: number;
+}): { buyerRefundSen: number; subsidyRecoverySen: number } {
+  const G = Math.max(0, Math.round(input.subtotalSen));
+  const S = Math.max(0, Math.min(G, Math.round(input.discountSen)));
+  const R = Math.max(0, Math.min(G, Math.round(input.grossRefundSen)));
+  if (S === 0 || G === 0) return { buyerRefundSen: R, subsidyRecoverySen: 0 };
+  const B = G - S;
+  if (R === G) return { buyerRefundSen: B, subsidyRecoverySen: S };
+  const raw = Math.floor((R * B * 2 + G) / (2 * G));
+  const buyerRefundSen = Math.min(B, Math.max(R - S, raw));
+  return { buyerRefundSen, subsidyRecoverySen: R - buyerRefundSen };
+}
+
+/**
+ * Computes exact integer-sen refund accounting preserving:
  *   refundAmountSen === commissionReversalSen + sellerDeductionSen
+ *   refundAmountSen === buyerRefundSen + subsidyRecoverySen
  * Original RM 1.00 FPX fee is excluded under FYP demo refund policy.
  */
 export function calculateRefundBreakdown(input: {
   subtotalSen: number;
   originalCommissionSen: number;
   refundAmountSen: number;
+  discountSen?: number;
 }): RefundBreakdown {
   const originalSubtotalSen = Math.max(0, Math.round(input.subtotalSen));
+  const originalDiscountSen = Math.max(
+    0,
+    Math.min(originalSubtotalSen, Math.round(input.discountSen ?? 0))
+  );
+  const originalBuyerFundedSen = originalSubtotalSen - originalDiscountSen;
   const originalCommissionSen = Math.max(
     0,
     Math.round(input.originalCommissionSen)
@@ -143,6 +175,12 @@ export function calculateRefundBreakdown(input: {
     0,
     Math.min(originalSubtotalSen, Math.round(input.refundAmountSen))
   );
+
+  const { buyerRefundSen, subsidyRecoverySen } = calculateCouponRefundSplit({
+    subtotalSen: originalSubtotalSen,
+    discountSen: originalDiscountSen,
+    grossRefundSen: refundAmountSen,
+  });
 
   const retainedSubtotalSen = originalSubtotalSen - refundAmountSen;
   const adjustedCommissionSen = Math.round(
@@ -160,9 +198,13 @@ export function calculateRefundBreakdown(input: {
 
   return {
     originalSubtotalSen,
+    originalDiscountSen,
+    originalBuyerFundedSen,
     originalCommissionSen,
     originalSellerNetSen,
     refundAmountSen,
+    buyerRefundSen,
+    subsidyRecoverySen,
     retainedSubtotalSen,
     adjustedCommissionSen,
     adjustedSellerNetSen,

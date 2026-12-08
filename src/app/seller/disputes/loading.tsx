@@ -1,10 +1,8 @@
+import { SkeletonRegion } from "@/components/loading/Skeleton";
+
 export default function Loading() {
   return (
-    <div
-      role="status"
-      aria-label="Loading seller disputes"
-      className="space-y-4 animate-pulse"
-    >
+    <SkeletonRegion label="seller disputes" className="space-y-4 motion-safe:animate-pulse">
       {/* 4 Status Summary Cards Skeleton */}
       <div className="grid grid-cols-2 gap-3.5 xl:grid-cols-4">
         {Array.from({ length: 4 }).map((_, i) => (
@@ -58,6 +56,6 @@ export default function Loading() {
           <div className="h-28 rounded-2xl bg-[#FAF9FC]" />
         </div>
       </div>
-    </div>
+    </SkeletonRegion>
   );
 }

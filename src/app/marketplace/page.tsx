@@ -83,32 +83,29 @@ export default async function MarketplacePage({
     : "latest";
   const useDemo = params.demo === "1";
 
-  const [session, categoriesResult, collectionAreas, listingsResult] =
+  const sessionPromise = getSessionSummary();
+  const favouritesPromise = sessionPromise.then(async (session) => {
+    if (useDemo || !session.isActiveMember || !session.profile?.id) return [];
+    const supabase = await createSupabaseServerClient();
+    if (!supabase) return [];
+    const { data } = await supabase
+      .from("favourites")
+      .select("listing_id")
+      .eq("user_id", session.profile.id);
+    return ((data ?? []) as { listing_id: string }[]).map((row) => row.listing_id);
+  });
+
+  const [session, categoriesResult, collectionAreas, listingsResult, favouriteIds] =
     await Promise.all([
-      getSessionSummary(),
+      sessionPromise,
       getCategories({ useDemo }),
       getCollectionAreas({ useDemo }),
       getListings({
         excludeFree: type !== "free",
         useDemo,
       }),
+      favouritesPromise,
     ]);
-
-  let favouriteIds: string[] = [];
-  if (!useDemo && session.isActiveMember && session.profile?.id) {
-    const supabase = await createSupabaseServerClient();
-    if (supabase) {
-      const { data: favRows } = await supabase
-        .from("favourites")
-        .select("listing_id")
-        .eq("user_id", session.profile.id);
-      if (favRows) {
-        favouriteIds = (favRows as { listing_id: string }[]).map(
-          (r) => r.listing_id
-        );
-      }
-    }
-  }
 
   return (
     <div className="min-h-screen bg-[#F7F7F9]">

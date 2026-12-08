@@ -29,7 +29,12 @@ export async function GET(request: NextRequest) {
       : "30d";
 
   const dataset = await loadAnalyticsDataset();
-  if (!dataset) return NextResponse.json({ error: "Analytics unavailable." }, { status: 503 });
+  if (!dataset) {
+    return NextResponse.json(
+      { error: "Analytics temporarily unavailable. Please try again." },
+      { status: 503, headers: { "Cache-Control": "private, no-store" } }
+    );
+  }
 
   const stats = computeAdminPlatformAnalytics(
     dataset,
@@ -38,19 +43,20 @@ export async function GET(request: NextRequest) {
   const periodLabel = range === "custom" && customStart && customEnd ? `${customStart}_to_${customEnd}` : range;
   const csv = buildAnalyticsCsv([
     { period: "All time", section: "Overview", metric: "Total Registered Members", value: String(stats.overview.totalMembers), note: "Historical university registrations (excludes dedicated admin accounts)" },
-    { period: "All time", section: "Overview", metric: "Students / Staff", value: `${stats.overview.studentsCount} / ${stats.overview.staffCount}`, note: "Excludes dedicated admin accounts" },
+    { period: "All time", section: "Overview", metric: "Students / Staff", value: `${stats.overview.studentsCount} ${stats.overview.studentsCount === 1 ? "student" : "students"} / ${stats.overview.staffCount} staff`, note: "Excludes dedicated admin accounts" },
     { period: "Current", section: "Overview", metric: "Sellers with Published Listings", value: String(stats.overview.activeSellers), note: `${stats.overview.activeListings} published commercial listings` },
     { period: periodLabel, section: "Overview", metric: "Measured Active Users", value: String(stats.overview.measuredActiveUsers), note: "Excludes dedicated admin accounts" },
-    { period: periodLabel, section: "Sales", metric: "Verified Unified Checkouts", value: String(stats.overview.verifiedCheckouts) },
+    { period: periodLabel, section: "Sales", metric: "Verified Checkouts & Legacy Orders", value: String(stats.overview.verifiedCheckouts) },
     { period: periodLabel, section: "Sales", metric: "Verified Child Orders", value: String(stats.overview.verifiedTransactions) },
     { period: periodLabel, section: "Sales", metric: "Gross Verified Product Sales", value: formatCurrencySen(stats.overview.grossProductSalesSen) },
     { period: periodLabel, section: "Sales", metric: "Executed Refunds", value: formatCurrencySen(stats.overview.executedRefundsSen) },
     { period: periodLabel, section: "Sales", metric: "Net Product Sales", value: formatCurrencySen(stats.overview.netProductSalesSen) },
     { period: periodLabel, section: "Sales", metric: "Net Platform Commission (2%)", value: formatCurrencySen(stats.overview.netPlatformCommissionSen) },
-    { period: periodLabel, section: "Entrepreneurship", metric: "Published Student Business Sellers", value: String(stats.entrepreneurship.publishedStudentBusinessSellers) },
+    { period: periodLabel, section: "Entrepreneurship", metric: "Student Business Participation — Total Business Sellers", value: String(stats.entrepreneurship.businessParticipation.totalBusinessSellers) },
+    { period: periodLabel, section: "Entrepreneurship", metric: "Student Business Participation — New Successful Sellers", value: String(stats.entrepreneurship.businessParticipation.newSuccessfulSellers), note: `${stats.entrepreneurship.businessParticipation.newSuccessfulPct}% of business sellers` },
+    { period: periodLabel, section: "Entrepreneurship", metric: "Student Business Participation — Returning Successful Sellers", value: String(stats.entrepreneurship.businessParticipation.returningSuccessfulSellers), note: `${stats.entrepreneurship.businessParticipation.returningSuccessfulPct}% of business sellers` },
+    { period: periodLabel, section: "Entrepreneurship", metric: "Student Business Participation — No Completed Sales", value: String(stats.entrepreneurship.businessParticipation.noCompletedSalesSellers), note: `${stats.entrepreneurship.businessParticipation.noCompletedSalesPct}% of business sellers` },
     { period: periodLabel, section: "Entrepreneurship", metric: "Active Student Business Sellers", value: String(stats.entrepreneurship.activeStudentBusinessSellers) },
-    { period: periodLabel, section: "Entrepreneurship", metric: "First-Time Successful Student Business Sellers", value: String(stats.entrepreneurship.firstTimeSuccessfulBusinessSellers) },
-    { period: periodLabel, section: "Entrepreneurship", metric: "First-Time Successful Marketplace Sellers (Any)", value: String(stats.entrepreneurship.firstTimeSuccessfulSellers) },
     { period: periodLabel, section: "Entrepreneurship", metric: "Student Business Net Sales", value: formatCurrencySen(stats.entrepreneurship.studentBusinessSalesSen) },
     { period: periodLabel, section: "Entrepreneurship", metric: "Student Business Earnings (Pre-Expense)", value: formatCurrencySen(stats.entrepreneurship.studentBusinessEarningsSen) },
     { period: periodLabel, section: "Entrepreneurship", metric: "Active Student Service Providers", value: String(stats.entrepreneurship.activeServiceProviders) },

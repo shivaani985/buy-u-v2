@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import { AiListingDescriptionAssistant } from "@/components/ai/AiListingDescriptionAssistant";
 import {
   AlertTriangle,
   Archive,
@@ -157,6 +158,7 @@ export function EditListingForm({
     listing.listingType
   );
   const [title, setTitle] = useState(listing.title);
+  const [description, setDescription] = useState(listing.description);
   const [categoryId, setCategoryId] = useState(listing.categoryId);
   const [collectionAreaId, setCollectionAreaId] = useState(
     listing.collectionAreaId
@@ -825,6 +827,19 @@ export function EditListingForm({
                 >
                   Description <span className="text-[#B42318]">*</span>
                 </label>
+                <div className="mt-1.5">
+                  <AiListingDescriptionAssistant
+                    listingType={listingType}
+                    getContext={() => ({
+                      title,
+                      categoryName: categories.find((c) => c.id === categoryId)?.name,
+                      condition: listingType === "preloved" ? condition : undefined,
+                      existingDescription: description,
+                      foodMode: listingType === "food" ? (foodMode === "pre_order" ? "Pre-order food" : "Ready-stock packaged food") : undefined,
+                    })}
+                    onUseDescription={(text) => setDescription(text)}
+                  />
+                </div>
                 <textarea
                   id="edit-description"
                   name="description"
@@ -832,7 +847,8 @@ export function EditListingForm({
                   minLength={20}
                   maxLength={3000}
                   required
-                  defaultValue={listing.description}
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
                   placeholder="Describe item details, specs, any wear or defects, or service scope and turnaround notes."
                   className="mt-1.5 w-full rounded-xl border border-[#E2E0EB] bg-[#FAF9FC] px-3.5 py-2.5 text-sm text-[#14121A] placeholder:text-[#767185] transition-colors focus:border-[#4E2A84] focus:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4E2A84]"
                 />

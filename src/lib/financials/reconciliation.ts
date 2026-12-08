@@ -9,6 +9,7 @@ export interface ReconCheckoutSession {
   buyer_id?: string | null;
   checkout_code: string;
   combined_subtotal_sen: number;
+  discount_sen?: number | null;
   fpx_fee_sen: number;
   total_paid_sen: number;
   status: string;
@@ -47,6 +48,8 @@ export interface ReconRefund {
   id: string;
   order_id: string;
   refund_amount_sen: number;
+  buyer_refund_sen?: number | null;
+  subsidy_recovery_sen?: number | null;
   commission_reversal_sen: number;
   seller_deduction_sen: number;
   status: string;
@@ -80,8 +83,12 @@ export interface ReconciliationCheck {
 export interface PlatformFinancialOverview {
   totalVerifiedCollectionsSen: number;
   grossProductSalesSen: number;
+  grossCouponSubsidySen: number;
+  recoveredSubsidySen: number;
+  netCouponSubsidySen: number;
   fpxFeesCollectedSen: number;
   executedRefundsSen: number;
+  executedBuyerRefundsSen: number;
   netProductSalesSen: number;
   originalCommissionSen: number;
   commissionReversalsSen: number;
@@ -123,6 +130,7 @@ export function computePlatformFinancialReconciliation(input: {
 
   // 1. Verified collections: unified checkout_sessions + legacy paid payments (never double-counted!)
   let totalVerifiedCollectionsSen = 0;
+  let grossCouponSubsidySen = 0;
   let fpxFeesCollectedSen = 0;
   const txRefSeen = new Map<string, number>();
 
@@ -136,6 +144,7 @@ export function computePlatformFinancialReconciliation(input: {
     });
     if (resolved.verificationState === "verified" && resolved.amountPaidSen !== null) {
       totalVerifiedCollectionsSen += resolved.amountPaidSen;
+      grossCouponSubsidySen += Math.max(0, Math.round(cs.discount_sen ?? 0));
       fpxFeesCollectedSen += cs.fpx_fee_sen;
       if (cs.transaction_ref) {
         txRefSeen.set(cs.transaction_ref, (txRefSeen.get(cs.transaction_ref) ?? 0) + 1);
@@ -175,17 +184,29 @@ export function computePlatformFinancialReconciliation(input: {
     "reconciliation_required",
   ]);
   let executedRefundsSen = 0;
+  let executedBuyerRefundsSen = 0;
+  let recoveredSubsidySen = 0;
   let commissionReversalsSen = 0;
   let overRefundFlag = false;
   let refundAccountingFlag = false;
 
   for (const r of input.refunds) {
-    if (r.refund_amount_sen !== r.commission_reversal_sen + r.seller_deduction_sen) {
+    const subRec = Math.max(0, Math.round(r.subsidy_recovery_sen ?? 0));
+    const buyerRef =
+      r.buyer_refund_sen != null
+        ? Math.max(0, Math.round(r.buyer_refund_sen))
+        : r.refund_amount_sen - subRec;
+    if (
+      r.refund_amount_sen !== r.commission_reversal_sen + r.seller_deduction_sen ||
+      r.refund_amount_sen !== buyerRef + subRec
+    ) {
       refundAccountingFlag = true;
     }
     const rs = (r.status ?? "").toLowerCase();
     if (rs === "succeeded") {
       executedRefundsSen += r.refund_amount_sen;
+      executedBuyerRefundsSen += buyerRef;
+      recoveredSubsidySen += subRec;
       commissionReversalsSen += r.commission_reversal_sen;
       const cur = refundByOrder.get(r.order_id) ?? { product: 0, commRev: 0, sellerDeduct: 0 };
       cur.product += r.refund_amount_sen;
@@ -297,12 +318,13 @@ export function computePlatformFinancialReconciliation(input: {
     detail: dupRefs.length === 0 ? "No duplicate verified transaction references." : `${dupRefs.length} duplicate refs found.`,
   });
 
-  const expectedCollections = grossProductSalesSen + fpxFeesCollectedSen;
+  const expectedCollections =
+    grossProductSalesSen - grossCouponSubsidySen + fpxFeesCollectedSen;
   checks.push({
     id: "collections_vs_orders",
-    label: "Verified collections match gross sales + FPX fees",
+    label: "Verified collections match gross sales - coupon subsidies + FPX fees",
     status: totalVerifiedCollectionsSen === expectedCollections ? "PASS" : "FLAG",
-    detail: `Collections ${totalVerifiedCollectionsSen} sen vs Sales+FPX ${expectedCollections} sen`,
+    detail: `Collections ${totalVerifiedCollectionsSen} sen vs Sales-Subsidy+FPX ${expectedCollections} sen (subsidy ${grossCouponSubsidySen} sen)`,
   });
 
   const adjustedSellerEarnings = originalSellerEarningsSen - executedSellerDeductionsSen;
@@ -334,11 +356,17 @@ export function computePlatformFinancialReconciliation(input: {
     detail: `Stale processing: ${staleProcessingCount}, Reconciliation required: ${reconciliationRequiredCount}`,
   });
 
+  const netCouponSubsidySen = Math.max(0, grossCouponSubsidySen - recoveredSubsidySen);
+
   return {
     totalVerifiedCollectionsSen,
     grossProductSalesSen,
+    grossCouponSubsidySen,
+    recoveredSubsidySen,
+    netCouponSubsidySen,
     fpxFeesCollectedSen,
     executedRefundsSen,
+    executedBuyerRefundsSen,
     netProductSalesSen,
     originalCommissionSen,
     commissionReversalsSen,

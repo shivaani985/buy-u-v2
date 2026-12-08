@@ -1,15 +1,13 @@
+import { SkeletonRegion } from "@/components/loading/Skeleton";
+
 export default function SellerListingsLoading() {
   return (
-    <div
-      aria-busy="true"
-      aria-label="Loading your listings"
-      className="space-y-4"
-    >
+    <SkeletonRegion label="seller listings" className="space-y-4">
       <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
         {[0, 1, 2, 3].map((i) => (
           <div
             key={i}
-            className="h-[116px] animate-pulse rounded-[18px] border border-[#ECEAF2] bg-white p-5"
+            className="h-[116px] motion-safe:animate-pulse rounded-[18px] border border-[#ECEAF2] bg-white p-5"
           />
         ))}
       </div>
@@ -17,11 +15,11 @@ export default function SellerListingsLoading() {
         {[0, 1, 2, 3, 4].map((i) => (
           <div
             key={i}
-            className="h-10 w-32 animate-pulse rounded-xl bg-white border border-[#ECEAF2]"
+            className="h-10 w-32 motion-safe:animate-pulse rounded-xl bg-white border border-[#ECEAF2]"
           />
         ))}
       </div>
-      <div className="h-[460px] animate-pulse rounded-[20px] border border-[#ECEAF2] bg-white" />
-    </div>
+      <div className="h-[460px] motion-safe:animate-pulse rounded-[20px] border border-[#ECEAF2] bg-white" />
+    </SkeletonRegion>
   );
 }

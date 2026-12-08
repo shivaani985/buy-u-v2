@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { AdminAnalyticsExport, AdminAnalyticsUnavailable } from "@/components/admin/AdminAnalyticsControls";
 import {
   AlertTriangle,
   ArrowRight,
@@ -11,7 +12,6 @@ import {
   ChevronRight,
   Clock,
   Coins,
-  Download,
   EyeOff,
   FileCheck2,
   Flag,
@@ -356,13 +356,7 @@ export function AdminDashboardClient({ data }: { data: AdminDashboardData }) {
               />
             </div>
 
-            <a
-              href={exportHref}
-              className="inline-flex h-10 items-center gap-2 rounded-xl border border-[#4E2A84] bg-white px-4 text-[13px] font-semibold text-[#4E2A84] shadow-[0_1px_2px_rgba(20,18,26,0.03)] transition-colors duration-150 hover:bg-[#EDE5F6]/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4E2A84]"
-            >
-              <Download className="h-4 w-4" aria-hidden="true" />
-              <span>Export Analytics</span>
-            </a>
+            <AdminAnalyticsExport key={exportHref} href={exportHref} unavailable={Boolean(data.analyticsError)} />
           </>
         }
       />
@@ -404,81 +398,85 @@ export function AdminDashboardClient({ data }: { data: AdminDashboardData }) {
         </form>
       ) : null}
 
-      {data.analyticsError ? <AdminUnavailableState message={data.analyticsError} /> : null}
+      {data.analyticsError ? (
+        <AdminAnalyticsUnavailable />
+      ) : (
+        <>
+          {/* Section B — 4 Primary KPI Cards */}
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <AdminMetricCard
+              label="Registered Members"
+              value={String(stats.overview.totalMembers)}
+              meta={`${stats.overview.studentsCount} students · ${stats.overview.staffCount} staff · Historical (excl. admins)`}
+              icon={<Users className="h-5 w-5" />}
+              tone="purple"
+            />
+            <AdminMetricCard
+              label="Sellers with Published Listings"
+              value={String(stats.overview.activeSellers)}
+              meta={`${stats.overview.activeListings} published listings · Current state`}
+              icon={<Store className="h-5 w-5" />}
+              tone="teal"
+            />
+            <AdminMetricCard
+              label="Paid Orders"
+              value={String(stats.overview.verifiedTransactions)}
+              meta={`${stats.overview.completedOrders} completed · ${periodLabel}`}
+              icon={<ShoppingCart className="h-5 w-5" />}
+              tone="blue"
+            />
+            <AdminMetricCard
+              label="Net Sales"
+              value={formatCurrencySen(stats.overview.netProductSalesSen)}
+              meta={`After refunds · ${periodLabel}`}
+              icon={<Coins className="h-5 w-5" />}
+              tone="amber"
+            />
+          </div>
 
-      {/* Section B — 4 Primary KPI Cards */}
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <AdminMetricCard
-          label="Registered Members"
-          value={String(stats.overview.totalMembers)}
-          meta={`${stats.overview.studentsCount} students · ${stats.overview.staffCount} staff · Historical (excl. admins)`}
-          icon={<Users className="h-5 w-5" />}
-          tone="purple"
-        />
-        <AdminMetricCard
-          label="Sellers with Published Listings"
-          value={String(stats.overview.activeSellers)}
-          meta={`${stats.overview.activeListings} published listings · Current state`}
-          icon={<Store className="h-5 w-5" />}
-          tone="teal"
-        />
-        <AdminMetricCard
-          label="Paid Orders"
-          value={String(stats.overview.verifiedTransactions)}
-          meta={`${stats.overview.completedOrders} completed · ${periodLabel}`}
-          icon={<ShoppingCart className="h-5 w-5" />}
-          tone="blue"
-        />
-        <AdminMetricCard
-          label="Net Sales"
-          value={formatCurrencySen(stats.overview.netProductSalesSen)}
-          meta={`After refunds · ${periodLabel}`}
-          icon={<Coins className="h-5 w-5" />}
-          tone="amber"
-        />
-      </div>
+          {/* Section C — Marketplace Analytics Charts (60% / 40%) */}
+          <div className="grid gap-4 lg:grid-cols-12">
+            <AdminCard
+              title="Net Sales Trend"
+              subtitle={`Verified marketplace net sales after refunds (${periodLabel}, MYT)`}
+              className="lg:col-span-7"
+            >
+              <NetSalesAreaChart points={stats.salesTrend} />
+            </AdminCard>
 
-      {/* Section C — Marketplace Analytics Charts (60% / 40%) */}
-      <div className="grid gap-4 lg:grid-cols-12">
-        <AdminCard
-          title="Net Sales Trend"
-          subtitle={`Verified marketplace net sales after refunds (${periodLabel}, MYT)`}
-          className="lg:col-span-7"
-        >
-          <NetSalesAreaChart points={stats.salesTrend} />
-        </AdminCard>
-
-        <AdminCard
-          title="All Posts by Type"
-          subtitle="All commercial listing statuses & non-commercial Free Items posts"
-          className="lg:col-span-5"
-        >
-          <ListingsTypeDonut
-            segments={[
-              {
-                label: "Student Business",
-                value: stats.listingsByType.studentBusiness,
-                color: "#4E2A84",
-              },
-              {
-                label: "Pre-loved",
-                value: stats.listingsByType.preLoved,
-                color: "#00A3A6",
-              },
-              {
-                label: "Services",
-                value: stats.listingsByType.services,
-                color: "#1D70B8",
-              },
-              {
-                label: "Free Items (non-commercial)",
-                value: stats.listingsByType.freeItems,
-                color: "#C4B5FD",
-              },
-            ]}
-          />
-        </AdminCard>
-      </div>
+            <AdminCard
+              title="All Posts by Type"
+              subtitle="All commercial listing statuses & non-commercial Free Items posts"
+              className="lg:col-span-5"
+            >
+              <ListingsTypeDonut
+                segments={[
+                  {
+                    label: "Student Business",
+                    value: stats.listingsByType.studentBusiness,
+                    color: "#4E2A84",
+                  },
+                  {
+                    label: "Pre-loved",
+                    value: stats.listingsByType.preLoved,
+                    color: "#00A3A6",
+                  },
+                  {
+                    label: "Services",
+                    value: stats.listingsByType.services,
+                    color: "#1D70B8",
+                  },
+                  {
+                    label: "Free Items (non-commercial)",
+                    value: stats.listingsByType.freeItems,
+                    color: "#C4B5FD",
+                  },
+                ]}
+              />
+            </AdminCard>
+          </div>
+        </>
+      )}
 
       {/* Section D & E — Requires Attention & Recent Administrative Activity */}
       <div className="grid gap-4 lg:grid-cols-12">
@@ -711,114 +709,118 @@ export function AdminDashboardClient({ data }: { data: AdminDashboardData }) {
         )}
       </AdminCard>
 
-      {/* Section G — Secondary Platform Analytics (Preserved Verified Metrics) */}
-      <div className="space-y-4 pt-1">
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
-          {[
-            { label: "Measured Active Users", val: String(stats.overview.measuredActiveUsers) },
-            { label: "Verified Checkouts", val: String(stats.overview.verifiedCheckouts) },
-            {
-              label: "Gross Verified Sales",
-              val: formatCurrencySen(stats.overview.grossProductSalesSen),
-            },
-            {
-              label: "Net Commission (2%)",
-              val: formatCurrencySen(stats.overview.netPlatformCommissionSen),
-            },
-            {
-              label: "Average Order Value",
-              val: formatCurrencySen(stats.overview.averageOrderValueSen),
-            },
-            { label: "Completed Services", val: String(stats.overview.completedServices) },
-            {
-              label: "Free Item Posts",
-              val: `${stats.noticeboard.total} (${stats.noticeboard.active} active)`,
-            },
-          ].map((m) => (
-            <div
-              key={m.label}
-              className="rounded-2xl border border-[#E2E0EB] bg-white px-3.5 py-3 shadow-[0_1px_2px_rgba(20,18,26,0.02)]"
-            >
-              <p className="truncate text-[11px] font-medium text-[#6B6779]">{m.label}</p>
-              <p className="tabular-nums mt-1 text-[15px] font-bold text-[#14121A]">{m.val}</p>
+      {!data.analyticsError ? (
+        <>
+          {/* Section G — Secondary Platform Analytics (Preserved Verified Metrics) */}
+          <div className="space-y-4 pt-1">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
+              {[
+                { label: "Measured Active Users", val: String(stats.overview.measuredActiveUsers) },
+                { label: "Verified Checkouts", val: String(stats.overview.verifiedCheckouts) },
+                {
+                  label: "Gross Verified Sales",
+                  val: formatCurrencySen(stats.overview.grossProductSalesSen),
+                },
+                {
+                  label: "Net Commission (2%)",
+                  val: formatCurrencySen(stats.overview.netPlatformCommissionSen),
+                },
+                {
+                  label: "Average Order Value",
+                  val: formatCurrencySen(stats.overview.averageOrderValueSen),
+                },
+                { label: "Completed Services", val: String(stats.overview.completedServices) },
+                {
+                  label: "Free Item Posts",
+                  val: `${stats.noticeboard.total} (${stats.noticeboard.active} active)`,
+                },
+              ].map((m) => (
+                <div
+                  key={m.label}
+                  className="rounded-2xl border border-[#E2E0EB] bg-white px-3.5 py-3 shadow-[0_1px_2px_rgba(20,18,26,0.02)]"
+                >
+                  <p className="truncate text-[11px] font-medium text-[#6B6779]">{m.label}</p>
+                  <p className="tabular-nums mt-1 text-[15px] font-bold text-[#14121A]">{m.val}</p>
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
 
-        <div className="grid gap-4 lg:grid-cols-2">
-          <AdminCard
-            title="Sales by Category (Proportional Est.)"
-            subtitle="Order-level refunds allocated proportionally across items via exact integer-sen distribution."
-          >
-            <HorizontalBarList
-              items={stats.categorySales.map((c) => ({
-                id: c.categoryId,
-                label: categoryNames[c.categoryId] ?? c.categoryId,
-                value: c.amountSen,
-              }))}
-              valueFormatter={(v) => formatCurrencySen(v)}
-              emptyLabel="No paid category sales yet."
-            />
-          </AdminCard>
+            <div className="grid gap-4 lg:grid-cols-2">
+              <AdminCard
+                title="Sales by Category (Proportional Est.)"
+                subtitle="Order-level refunds allocated proportionally across items via exact integer-sen distribution."
+              >
+                <HorizontalBarList
+                  items={stats.categorySales.map((c) => ({
+                    id: c.categoryId,
+                    label: categoryNames[c.categoryId] ?? c.categoryId,
+                    value: c.amountSen,
+                  }))}
+                  valueFormatter={(v) => formatCurrencySen(v)}
+                  emptyLabel="No paid category sales yet."
+                />
+              </AdminCard>
 
-          <AdminCard
-            title="Engagement & Trust Summary"
-            headerIcon={<Shield className="h-4.5 w-4.5 text-[#008285]" aria-hidden="true" />}
-          >
-            <div className="grid gap-2.5 text-[13px] text-[#4A4656] sm:grid-cols-2">
-              <div className="rounded-xl bg-[#FAF9FC] px-3.5 py-2.5">
-                <p className="text-[11.5px] text-[#6B6779]">Legitimate Listing Views</p>
-                <p className="tabular-nums mt-0.5 font-bold text-[#14121A]">
-                  {stats.engagement.totalViews}{" "}
-                  <span className="text-[11.5px] font-normal text-[#6B6779]">
-                    ({stats.engagement.uniqueViewers} unique)
-                  </span>
-                </p>
-              </div>
-              <div className="rounded-xl bg-[#FAF9FC] px-3.5 py-2.5">
-                <p className="text-[11.5px] text-[#6B6779]">Saved Favourites (Current Total)</p>
-                <p className="tabular-nums mt-0.5 font-bold text-[#14121A]">
-                  {stats.engagement.totalFavourites}
-                </p>
-              </div>
-              <div className="rounded-xl bg-[#FAF9FC] px-3.5 py-2.5">
-                <p className="text-[11.5px] text-[#6B6779]">Community Reports (Current / Historical)</p>
-                <p className="tabular-nums mt-0.5 font-bold text-[#14121A]">
-                  {stats.trustAndSafety.openReports} open ·{" "}
-                  <span className="font-normal text-[#6B6779]">
-                    {stats.trustAndSafety.resolvedReports} resolved
-                  </span>
-                </p>
-              </div>
-              <div className="rounded-xl bg-[#FAF9FC] px-3.5 py-2.5">
-                <p className="text-[11.5px] text-[#6B6779]">Disputes (Current Active / Historical Resolved)</p>
-                <p className="tabular-nums mt-0.5 font-bold text-[#14121A]">
-                  {stats.trustAndSafety.activeDisputes} active ·{" "}
-                  <span className="font-normal text-[#6B6779]">
-                    {stats.trustAndSafety.resolvedDisputes} resolved
-                  </span>
-                </p>
-                <p className="tabular-nums mt-0.5 text-[11px] text-[#6B6779]">
-                  Period rate ({periodLabel}):{" "}
-                  <strong className="text-[#14121A]">
-                    {stats.trustAndSafety.disputeRatePct === null
-                      ? "N/A"
-                      : `${stats.trustAndSafety.disputeRatePct}%`}
-                  </strong>{" "}
-                  ({stats.trustAndSafety.periodDisputes} disputes / {stats.overview.verifiedTransactions} paid orders)
-                </p>
-              </div>
-              <div className="rounded-xl bg-[#FAF9FC] px-3.5 py-2.5 sm:col-span-2">
-                <p className="text-[11.5px] text-[#6B6779]">Account &amp; Review Moderation</p>
-                <p className="tabular-nums mt-0.5 font-bold text-[#14121A]">
-                  {stats.overview.restrictedCount} suspended accounts ·{" "}
-                  {stats.trustAndSafety.hiddenReviews} hidden reviews
-                </p>
-              </div>
+              <AdminCard
+                title="Engagement & Trust Summary"
+                headerIcon={<Shield className="h-4.5 w-4.5 text-[#008285]" aria-hidden="true" />}
+              >
+                <div className="grid gap-2.5 text-[13px] text-[#4A4656] sm:grid-cols-2">
+                  <div className="rounded-xl bg-[#FAF9FC] px-3.5 py-2.5">
+                    <p className="text-[11.5px] text-[#6B6779]">Legitimate Listing Views</p>
+                    <p className="tabular-nums mt-0.5 font-bold text-[#14121A]">
+                      {stats.engagement.totalViews}{" "}
+                      <span className="text-[11.5px] font-normal text-[#6B6779]">
+                        ({stats.engagement.uniqueViewers} unique)
+                      </span>
+                    </p>
+                  </div>
+                  <div className="rounded-xl bg-[#FAF9FC] px-3.5 py-2.5">
+                    <p className="text-[11.5px] text-[#6B6779]">Saved Favourites (Current Total)</p>
+                    <p className="tabular-nums mt-0.5 font-bold text-[#14121A]">
+                      {stats.engagement.totalFavourites}
+                    </p>
+                  </div>
+                  <div className="rounded-xl bg-[#FAF9FC] px-3.5 py-2.5">
+                    <p className="text-[11.5px] text-[#6B6779]">Community Reports (Current / Historical)</p>
+                    <p className="tabular-nums mt-0.5 font-bold text-[#14121A]">
+                      {stats.trustAndSafety.openReports} open ·{" "}
+                      <span className="font-normal text-[#6B6779]">
+                        {stats.trustAndSafety.resolvedReports} resolved
+                      </span>
+                    </p>
+                  </div>
+                  <div className="rounded-xl bg-[#FAF9FC] px-3.5 py-2.5">
+                    <p className="text-[11.5px] text-[#6B6779]">Disputes (Current Active / Historical Resolved)</p>
+                    <p className="tabular-nums mt-0.5 font-bold text-[#14121A]">
+                      {stats.trustAndSafety.activeDisputes} active ·{" "}
+                      <span className="font-normal text-[#6B6779]">
+                        {stats.trustAndSafety.resolvedDisputes} resolved
+                      </span>
+                    </p>
+                    <p className="tabular-nums mt-0.5 text-[11px] text-[#6B6779]">
+                      Period rate ({periodLabel}):{" "}
+                      <strong className="text-[#14121A]">
+                        {stats.trustAndSafety.disputeRatePct === null
+                          ? "N/A"
+                          : `${stats.trustAndSafety.disputeRatePct}%`}
+                      </strong>{" "}
+                      ({stats.trustAndSafety.periodDisputes} disputes / {stats.overview.verifiedTransactions} paid orders)
+                    </p>
+                  </div>
+                  <div className="rounded-xl bg-[#FAF9FC] px-3.5 py-2.5 sm:col-span-2">
+                    <p className="text-[11.5px] text-[#6B6779]">Account &amp; Review Moderation</p>
+                    <p className="tabular-nums mt-0.5 font-bold text-[#14121A]">
+                      {stats.overview.restrictedCount} suspended accounts ·{" "}
+                      {stats.trustAndSafety.hiddenReviews} hidden reviews
+                    </p>
+                  </div>
+                </div>
+              </AdminCard>
             </div>
-          </AdminCard>
-        </div>
-      </div>
+          </div>
+        </>
+      ) : null}
     </div>
   );
 }

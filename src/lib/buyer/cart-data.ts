@@ -213,7 +213,7 @@ export async function getCartPageData(
     sellerIds.length > 0
       ? supabase
           .from("public_profiles")
-          .select("id,display_name,university_role")
+          .select("id,display_name")
           .in("id", sellerIds)
       : Promise.resolve({ data: [], error: null }),
     sellerIds.length > 0
@@ -229,12 +229,11 @@ export async function getCartPageData(
 
   const profilesMap = new Map<
     string,
-    { display_name: string | null; university_role: string | null }
+    { display_name: string | null }
   >();
   for (const p of (profilesRes.data ?? []) as Array<{
     id: string;
     display_name: string | null;
-    university_role: string | null;
   }>) {
     profilesMap.set(p.id, p);
   }
@@ -335,9 +334,7 @@ export async function getCartPageData(
       (rawListing ? "UMSKAL Student" : "Unavailable Seller");
     const sellerBadge = !rawListing
       ? "Listing Unavailable"
-      : profile?.university_role === "staff"
-        ? "Verified UMS Staff"
-        : "Verified UMS Student";
+      : "Verified UMS Student";
     const sellerLogoUrl = resolvePublicStorageUrl(
       "listings",
       storefront?.logo_path ?? null,

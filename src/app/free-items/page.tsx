@@ -27,6 +27,7 @@ export default async function FreeItemsPage({ searchParams }: {
         {data.buyer.eligible && data.buyer.userId && !data.error ? (
           <FreeItemsClient
             posts={data.posts}
+            notifiedPostIds={data.notifiedPostIds}
             identity={data.identity}
             donorEligible={data.seller.eligible}
             userId={data.buyer.userId}

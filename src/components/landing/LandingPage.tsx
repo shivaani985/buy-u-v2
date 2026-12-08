@@ -1,18 +1,14 @@
 import Image from "next/image";
 import Link from "next/link";
-import { Instrument_Serif } from "next/font/google";
-import { Fragment } from "react";
-import { ArrowRight, ChevronDown, CreditCard, Handshake, MailCheck, MapPin, Search, ShieldCheck, ShoppingBag, Sprout, Users } from "lucide-react";
-import type { LandingPreview } from "@/lib/landing-preview";
+import { Fragment, Suspense } from "react";
+import { ArrowRight, CheckCircle2, ChevronDown, CreditCard, Handshake, Info, Lock, MailCheck, MapPin, Package, Search, ShieldCheck, ShoppingBag, Sprout, Users } from "lucide-react";
+import { getLandingPreviews } from "@/lib/landing-preview";
+import { Bone, SkeletonRegion } from "@/components/loading/Skeleton";
 import { LandingNavigation } from "./LandingNavigation";
 import { LandingPreviews } from "./LandingPreviews";
 import styles from "./landing.module.css";
 
 const assets = "/images/landing/";
-const heroSerif = Instrument_Serif({
-  subsets: ["latin"], weight: "400", style: ["normal", "italic"],
-  variable: "--font-landing-hero", display: "swap",
-});
 const heroArt = [
   ["(max-width: 600px) and (orientation: portrait)", "portrait"],
   ["(orientation: portrait)", "tablet-portrait"],
@@ -29,7 +25,12 @@ const steps = [
   [MailCheck, "Get Verified", "Register with your UMS university email and complete verification."],
   [Search, "Discover & Explore", "Browse campus essentials, food and student-made products."],
   [CreditCard, "Pay & Arrange", "Pay through FPX and arrange collection with the seller."],
-  [Handshake, "Meet & Collect", "Collect your purchase on campus and confirm handover."],
+  [Handshake, "Meet & Collect", "Collect your item on campus and confirm collection using your pickup PIN."],
+] as const;
+const handoverTips = [
+  [MapPin, "Meet in a public, well-lit campus area."],
+  [Package, "Inspect your item before confirming collection."],
+  [Lock, "Only share your pickup PIN after receiving your item."],
 ] as const;
 const faq = [
   ["Who can join Buy-U?", "UMS students and staff can join using their official university email. Verified students can buy and sell. Verified staff can browse and buy."],
@@ -41,11 +42,15 @@ const faq = [
   ["What happens if there is a problem with my purchase?", "Eligible buyers and sellers can open a dispute from their order. Buy-U administrators review the information and record a decision under the existing order and refund rules."],
 ] as const;
 
-export function LandingPage({ previews }: { previews: LandingPreview[] }) {
+async function MarketplacePreviews() {
+  return <LandingPreviews previews={await getLandingPreviews()} />;
+}
+
+export function LandingPage() {
   return (
     <div className={styles.page}>
       <LandingNavigation />
-      <section className={`${styles.hero} ${heroSerif.variable}`} aria-labelledby="landing-title">
+      <section className={styles.hero} aria-labelledby="landing-title">
         <picture className={styles.heroVisual}>
           {heroArt.map(([media, name]) => (
             <Fragment key={name}>
@@ -57,7 +62,7 @@ export function LandingPage({ previews }: { previews: LandingPreview[] }) {
         </picture>
         <div className={styles.heroContent}>
           <p className={styles.eyebrow}>The UMSKAL Campus Marketplace</p>
-          <h1 id="landing-title">Great Things<br />Start Here.<br /><span>Beyond the Classroom.</span></h1>
+          <h1 id="landing-title">Great Things<br />{" "}Start Here.{" "}<span>Beyond the Classroom.</span></h1>
           <p>Discover campus finds, support student businesses, and turn your ideas into meaningful opportunities with Buy-U.</p>
           <div className={styles.heroActions}>
             <Link href="/register" className={styles.primary}>Join Buy-U <ArrowRight size={18} aria-hidden="true" /></Link>
@@ -85,13 +90,13 @@ export function LandingPage({ previews }: { previews: LandingPreview[] }) {
         <section aria-labelledby="benefits-heading" className={styles.benefits}>
           <div>
             <p className={styles.eyebrow}>More than a marketplace</p>
-            <h2 id="benefits-heading">A space for students, by students.</h2>
+            <h2 id="benefits-heading">A space for students, <span className={styles.accent}>by students.</span></h2>
             <Link href="/register" className={styles.primary}>Start Your Journey <ArrowRight size={18} aria-hidden="true" /></Link>
           </div>
           <ul className={styles.benefitCards}>
             {benefits.map(([Icon, title, text]) => (
               <li key={title}>
-                <span className={styles.icon}><Icon size={26} aria-hidden="true" /></span>
+                <span className={styles.icon}><Icon size={22} aria-hidden="true" /></span>
                 <h3>{title}</h3>
                 <p>{text}</p>
               </li>
@@ -99,11 +104,31 @@ export function LandingPage({ previews }: { previews: LandingPreview[] }) {
           </ul>
         </section>
 
-        <LandingPreviews previews={previews} />
+        <Suspense fallback={
+          <section id="discover" className={styles.discover}>
+            <div className={styles.discoverIntro}>
+              <p className={styles.eyebrow}>A glimpse inside Buy-U</p>
+              <h2>Great finds are <span className={styles.accent}>closer than you</span> think.</h2>
+            </div>
+            <SkeletonRegion label="marketplace previews">
+              <div className={styles.previewRow}>
+                {Array.from({ length: 4 }, (_, index) => (
+                  <div key={index} className={styles.previewCard}>
+                    <Bone className="aspect-[4/3] w-full rounded-xl" />
+                    <Bone className="h-5 w-20 rounded-full" />
+                    <Bone className="h-4 w-4/5" />
+                    <Bone accent className="h-4 w-1/3" />
+                  </div>
+                ))}
+              </div>
+            </SkeletonRegion>
+          </section>
+        }>
+          <MarketplacePreviews />
+        </Suspense>
 
         <section id="how-it-works" aria-labelledby="how-heading" className={styles.how}>
           <div className={styles.howIntro}>
-            <p className={styles.eyebrow}>Simple. Local. Connected.</p>
             <h2 id="how-heading">How Buy-U works.</h2>
           </div>
           <ol>
@@ -119,19 +144,53 @@ export function LandingPage({ previews }: { previews: LandingPreview[] }) {
           </ol>
           <div className={styles.platformInfo}>
             <div className={styles.handover}>
-              <span className={styles.icon}><MapPin size={30} aria-hidden="true" /></span>
-              <div>
-                <h3>Campus handover only.</h3>
-                <p>No shipping or courier delivery.</p>
+              <div className={styles.handoverTop}>
+                <span className={styles.handoverIcon}><MapPin size={22} aria-hidden="true" /></span>
+                <div className={styles.handoverBody}>
+                  <h3>Campus handover only.</h3>
+                  <p className={styles.handoverDesc}>Collect physical purchases directly on campus.</p>
+                </div>
+              </div>
+              <div className={styles.handoverTips}>
+                <p className={styles.handoverTipsTitle}>
+                  <ShieldCheck size={17} aria-hidden="true" />
+                  <span>Safe pickup tips</span>
+                </p>
+                <ul className={styles.handoverTipsList}>
+                  {handoverTips.map(([Icon, tip]) => (
+                    <li key={tip}>
+                      <span className={styles.handoverTipIcon}><Icon size={13} aria-hidden="true" /></span>
+                      <span>{tip}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <div className={styles.handoverFoot}>
+                <CheckCircle2 size={16} aria-hidden="true" />
+                <span>No shipping or courier delivery.</span>
               </div>
             </div>
             <div className={styles.fees}>
-              <h3>Platform fees</h3>
-              <dl>
-                <div><dt>Buyer fee per FPX checkout</dt><dd>RM1.00</dd></div>
-                <div><dt>Seller commission on applicable sales</dt><dd>2%</dd></div>
+              <div className={styles.feesHeader}>
+                <span className={styles.feesIcon}><CreditCard size={22} aria-hidden="true" /></span>
+                <h3>Transparent platform fees</h3>
+              </div>
+              <dl className={styles.feeTiles}>
+                <div className={styles.feeTileBuyer}>
+                  <dt className={styles.feeLabel}>Buyers</dt>
+                  <dd className={styles.feeValue}>RM1</dd>
+                  <dd className={styles.feeNote}>Per FPX checkout</dd>
+                </div>
+                <div className={styles.feeTileSeller}>
+                  <dt className={styles.feeLabel}>Sellers</dt>
+                  <dd className={styles.feeValue}>2%</dd>
+                  <dd className={styles.feeNote}>On applicable sales</dd>
+                </div>
               </dl>
-              <p>ToyyibPay sandbox for testing.</p>
+              <p className={styles.feeDisclosure}>
+                <Info size={15} aria-hidden="true" />
+                <span>ToyyibPay sandbox for testing.</span>
+              </p>
             </div>
           </div>
         </section>

@@ -39,7 +39,7 @@ export async function loadSellerAnalyticsDataset(
   try {
     const [listings, orders, reviews] = await Promise.all([
       readPages<SellerAnalyticsDataset["listings"][number]>((from, to) => service.from("listings")
-        .select("id,seller_id,title,kind,category_id,is_food,has_variants,image_paths,quantity,reserved_quantity,status,created_at", count)
+        .select("id,seller_id,title,kind,category_id,is_food,availability_mode,has_variants,image_paths,quantity,reserved_quantity,status,created_at", count)
         .eq("seller_id", sellerId).order("id").range(from, to)),
       readPages<SellerAnalyticsDataset["orders"][number]>((from, to) => service.from("orders")
         .select("id,buyer_id,seller_id,checkout_session_id,subtotal_sen,commission_sen,seller_net_sen,status,paid_at,completed_at,created_at", count)

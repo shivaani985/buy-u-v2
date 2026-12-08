@@ -1,6 +1,8 @@
+import { SkeletonRegion } from "@/components/loading/Skeleton";
+
 export default function NotificationsLoading() {
   return (
-    <div className="mx-auto w-full max-w-[960px] animate-pulse px-4 py-6 sm:px-6 lg:px-8">
+    <SkeletonRegion label="notifications" className="mx-auto w-full max-w-[960px] motion-safe:animate-pulse px-4 py-6 sm:px-6 lg:px-8">
       <div className="space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="h-8 w-44 rounded-lg bg-[#E6E3EE]" />
@@ -31,6 +33,6 @@ export default function NotificationsLoading() {
           ))}
         </div>
       </div>
-    </div>
+    </SkeletonRegion>
   );
 }

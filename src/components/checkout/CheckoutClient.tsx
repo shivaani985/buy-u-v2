@@ -18,15 +18,18 @@ import {
   Utensils,
 } from "lucide-react";
 import {
+  getCheckoutCouponsAction,
   revalidateCheckoutAction,
   startCartToyyibPayCheckoutAction,
   type ServiceCheckoutDetailInput,
   type UnifiedCheckoutActionResult,
 } from "@/app/checkout/actions";
+import { CheckoutCouponSelector } from "@/components/checkout/CheckoutCouponSelector";
 import {
   ServiceRequirementsPanel,
   type ServiceItemCheckoutState,
 } from "@/components/checkout/ServiceRequirementsPanel";
+import type { CheckoutCouponsPayload } from "@/lib/rewards";
 import {
   extractPriceSnapshots,
   type CheckoutPreparationSummary,
@@ -46,7 +49,14 @@ export interface CheckoutBuyerInfo {
 interface CheckoutClientProps {
   initialPreparation: CheckoutPreparationSummary;
   selectedCartItemIds?: string[] | null;
+  initialCoupons?: CheckoutCouponsPayload;
   buyer: CheckoutBuyerInfo;
+}
+
+function createCartIdempotencyKey(): string {
+  return typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+    ? `cart-${crypto.randomUUID()}`
+    : `cart-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
 function getInitials(name: string): string {
@@ -72,10 +82,16 @@ function formatDateTime(iso: string | null | undefined): string | null {
 export function CheckoutClient({
   initialPreparation,
   selectedCartItemIds = null,
+  initialCoupons = { discounted_checkout: false, eligible_member: false, coupons: [] },
   buyer,
 }: CheckoutClientProps) {
   const [preparation, setPreparation] =
     useState<CheckoutPreparationSummary>(initialPreparation);
+  const [couponsState, setCouponsState] =
+    useState<CheckoutCouponsPayload>(initialCoupons);
+  const [selectedVoucherId, setSelectedVoucherId] = useState<string | null>(null);
+  const [couponsLoading, setCouponsLoading] = useState(false);
+  const [couponsError, setCouponsError] = useState<string | null>(null);
   const [priceSnapshots, setPriceSnapshots] = useState<Record<string, number>>(
     () => extractPriceSnapshots(initialPreparation)
   );
@@ -96,7 +112,32 @@ export function CheckoutClient({
     selectedCartItemIds && selectedCartItemIds.length > 0
       ? [...selectedCartItemIds].sort()
       : reviewedCartItemIds;
-  const selectionSignature = submittedCartItemIds.join(",");
+  const appliedCoupon =
+    couponsState.coupons.find((c) => c.id === selectedVoucherId && c.eligible) ?? null;
+  const appliedDiscountSen = appliedCoupon?.discount_sen ?? 0;
+  const selectionSignature = `${submittedCartItemIds.join(",")}|${appliedCoupon?.id ?? "none"}`;
+
+  async function refreshCheckoutCoupons() {
+    setCouponsLoading(true);
+    setCouponsError(null);
+    try {
+      const res = await getCheckoutCouponsAction({
+        selectedCartItemIds: submittedCartItemIds,
+      });
+      if (!res.ok) {
+        setCouponsError(res.error || "Could not refresh coupons.");
+        return;
+      }
+      setCouponsState(res.data);
+      setSelectedVoucherId((prev) =>
+        prev && res.data.coupons.some((c) => c.id === prev && c.eligible) ? prev : null
+      );
+    } catch {
+      setCouponsError("Network error while checking coupons.");
+    } finally {
+      setCouponsLoading(false);
+    }
+  }
 
   // Reuse original key on retries of the same selection; generate a new key if selection changes
   const keyBySelectionRef = useRef<Record<string, string>>({});
@@ -148,11 +189,7 @@ export function CheckoutClient({
     setIsPaying(true);
     try {
       if (!keyBySelectionRef.current[selectionSignature]) {
-        keyBySelectionRef.current[selectionSignature] =
-          typeof crypto !== "undefined" &&
-          typeof crypto.randomUUID === "function"
-            ? `cart-${crypto.randomUUID()}`
-            : `cart-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+        keyBySelectionRef.current[selectionSignature] = createCartIdempotencyKey();
       }
       const idempotencyKey = keyBySelectionRef.current[selectionSignature]!;
       const reviewedSet = new Set(submittedCartItemIds);
@@ -173,6 +210,7 @@ export function CheckoutClient({
         priceSnapshots,
         serviceDetails,
         selectedCartItemIds: submittedCartItemIds,
+        voucherId: appliedCoupon?.id ?? null,
       });
 
       if (!res.ok || !res.billUrl) {
@@ -287,7 +325,10 @@ export function CheckoutClient({
   const isRedirectingToFpx = Boolean(readyCheckout?.checkoutSessionId);
   const totalPayableSen =
     preparation.itemsSubtotalSen > 0
-      ? preparation.itemsSubtotalSen + TOYYIBPAY_FPX_FEE_SEN
+      ? Math.max(
+          TOYYIBPAY_FPX_FEE_SEN,
+          preparation.itemsSubtotalSen - appliedDiscountSen + TOYYIBPAY_FPX_FEE_SEN
+        )
       : 0;
 
   return (
@@ -862,7 +903,17 @@ export function CheckoutClient({
             </p>
           </div>
 
-          <dl className="mt-4 space-y-2.5 border-y border-[#ECEAF3] py-4 text-sm">
+          <CheckoutCouponSelector
+            couponsState={couponsState}
+            selectedVoucherId={selectedVoucherId}
+            loading={couponsLoading}
+            error={couponsError}
+            disabled={isPaying || isRefreshing}
+            onSelect={setSelectedVoucherId}
+            onRetry={refreshCheckoutCoupons}
+          />
+
+          <dl className="mt-4 space-y-2.5 border-y border-[#ECEAF3] py-4 text-sm tabular-nums">
             {preparation.sellerOrderCount > 1 ? (
               <div className="flex items-center justify-between gap-2">
                 <dt className="text-[#6B6779]">Seller Orders</dt>
@@ -872,26 +923,36 @@ export function CheckoutClient({
               </div>
             ) : null}
             <div className="flex items-center justify-between gap-2">
-              <dt className="text-[#6B6779]">
+              <dt className="min-w-0 text-[#6B6779]">
                 Items ({preparation.validQuantity})
               </dt>
-              <dd className="font-semibold text-[#14121A]">
+              <dd className="tabular-price shrink-0 whitespace-nowrap font-semibold text-[#14121A]">
                 {preparation.itemsSubtotalSen > 0
                   ? formatSenToRm(preparation.itemsSubtotalSen)
                   : "RM 0.00"}
               </dd>
             </div>
+            {appliedCoupon ? (
+              <div className="flex items-start justify-between gap-3 text-[#008386]">
+                <dt className="min-w-0 font-medium">
+                  Rewards Coupon ({appliedCoupon.campaign_name})
+                </dt>
+                <dd className="tabular-price shrink-0 whitespace-nowrap font-bold">
+                  - {formatSenToRm(appliedDiscountSen)}
+                </dd>
+              </div>
+            ) : null}
             {preparation.invalidRowCount > 0 ? (
               <div className="flex items-center justify-between gap-2">
-                <dt className="font-medium text-[#B42318]">Blocked Items</dt>
-                <dd className="font-bold text-[#B42318]">
+                <dt className="min-w-0 font-medium text-[#B42318]">Blocked Items</dt>
+                <dd className="shrink-0 whitespace-nowrap font-bold text-[#B42318]">
                   {preparation.invalidRowCount}
                 </dd>
               </div>
             ) : null}
             <div className="flex items-center justify-between gap-2">
-              <dt className="text-[#6B6779]">ToyyibPay FPX Fee</dt>
-              <dd className="font-semibold text-[#14121A]">
+              <dt className="min-w-0 text-[#6B6779]">ToyyibPay FPX Fee</dt>
+              <dd className="tabular-price shrink-0 whitespace-nowrap font-semibold text-[#14121A]">
                 {preparation.itemsSubtotalSen > 0
                   ? formatSenToRm(TOYYIBPAY_FPX_FEE_SEN)
                   : "RM 0.00"}

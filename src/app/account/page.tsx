@@ -12,6 +12,8 @@ import { memberAvatarSrc } from "@/lib/member-avatar";
 import { createSupabaseServerClient, getSessionSummary } from "@/lib/supabase/server";
 import { getServerServiceClient } from "@/lib/supabase/service";
 
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
   title: "My Account",
   description:

@@ -330,24 +330,54 @@ export async function adminExecuteRefundAction(
     };
   }
 
+  // Read coupon-aware funding split before invoking any external refund provider
+  const { data: refundDetail } = await service
+    .from("order_refunds")
+    .select("buyer_refund_sen,subsidy_recovery_sen,provider")
+    .eq("id", refundId)
+    .maybeSingle();
+
+  const buyerRefundSen =
+    refundDetail && typeof refundDetail.buyer_refund_sen === "number"
+      ? refundDetail.buyer_refund_sen
+      : row.refund_amount;
+  const subsidyRecoverySen =
+    refundDetail && typeof refundDetail.subsidy_recovery_sen === "number"
+      ? refundDetail.subsidy_recovery_sen
+      : 0;
+  const isSubsidyOnlySettlement =
+    buyerRefundSen === 0 &&
+    subsidyRecoverySen > 0 &&
+    refundDetail?.provider === "internal_subsidy_recovery";
+
   let outcome: "succeeded" | "failed" | "reconciliation_required" = "failed";
   let refundRef: string | null = null;
   let failureReason: string | null = null;
 
-  try {
-    const provider = getRefundExecutionProvider();
-    const res = await provider.executeRefund({
-      refundCode: row.refund_code,
-      orderId: row.order_id,
-      amountSen: row.refund_amount,
-      idempotencyKey: row.logical_tx_id || `rfd-${refundId}`,
-    });
-    outcome = res.outcome;
-    refundRef = res.refundRef ?? null;
-    failureReason = res.failureReason ?? null;
-  } catch (err) {
-    outcome = "reconciliation_required";
-    failureReason = err instanceof Error ? err.message : "Provider error";
+  if (isSubsidyOnlySettlement) {
+    // Never send a zero-value payment refund request to the external provider
+    outcome = "succeeded";
+    refundRef = `INT-SUB-${row.refund_code.replace(/^RFD-/, "")}`;
+    failureReason = null;
+  } else if (buyerRefundSen <= 0) {
+    outcome = "failed";
+    failureReason = "Refusing zero-value buyer refund outside internal subsidy settlement.";
+  } else {
+    try {
+      const provider = getRefundExecutionProvider();
+      const res = await provider.executeRefund({
+        refundCode: row.refund_code,
+        orderId: row.order_id,
+        amountSen: buyerRefundSen,
+        idempotencyKey: row.logical_tx_id || `rfd-${refundId}`,
+      });
+      outcome = res.outcome;
+      refundRef = res.refundRef ?? null;
+      failureReason = res.failureReason ?? null;
+    } catch (err) {
+      outcome = "reconciliation_required";
+      failureReason = err instanceof Error ? err.message : "Provider error";
+    }
   }
 
   // Persist authoritative provider outcome BEFORE finalization (P0.5)

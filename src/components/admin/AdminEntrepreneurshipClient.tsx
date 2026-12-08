@@ -2,12 +2,15 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { AdminAnalyticsExport, AdminAnalyticsUnavailable } from "@/components/admin/AdminAnalyticsControls";
 import {
   Briefcase,
+  BriefcaseBusiness,
   Calendar,
   ChevronDown,
-  Download,
+  Gift,
   HeartHandshake,
+  RefreshCw,
   Store,
   TrendingUp,
 } from "lucide-react";
@@ -16,7 +19,6 @@ import {
   AdminEmptyState,
   AdminMetricCard,
   AdminPageHeader,
-  AdminUnavailableState,
 } from "@/components/admin/ui/AdminPrimitives";
 import type { AdminEntrepreneurshipData } from "@/lib/admin/route-data";
 import type { AnalyticsRangeKey } from "@/lib/analytics/metrics";
@@ -35,9 +37,11 @@ export function AdminEntrepreneurshipClient({ data }: { data: AdminEntrepreneurs
   const [showCustom, setShowCustom] = useState(data.range === "custom");
   const [startDate, setStartDate] = useState(data.customStart ?? "");
   const [endDate, setEndDate] = useState(data.customEnd ?? "");
+  const [hoveredSegment, setHoveredSegment] = useState<string | null>(null);
 
   const { stats, facultyBreakdown } = data;
   const e = stats.entrepreneurship;
+  const bp = e.businessParticipation;
 
   const exportHref =
     data.range === "custom" && data.customStart && data.customEnd
@@ -62,58 +66,47 @@ export function AdminEntrepreneurshipClient({ data }: { data: AdminEntrepreneurs
   const commissionSharePct =
     e.studentBusinessSalesSen > 0 ? Math.max(0, Number((100 - sellerSharePct).toFixed(1))) : 0;
 
-  // Seller mix bars scaled cleanly against the largest commercial seller count
-  const maxSegmentSellers = Math.max(
-    1,
-    e.publishedStudentBusinessSellers,
-    e.preLovedSellersCount,
-    e.activeServiceProviders
-  );
-
-  // Adoption funnel percentages relative to published student business sellers
-  const funnelBase = Math.max(1, e.publishedStudentBusinessSellers);
-  const funnelSteps = [
+  // Student Business Sales Progress donut segments (mutually exclusive over cohort)
+  const participationSegments = [
     {
-      label: `Published Student Businesses (${e.publishedStudentBusinessSellers})`,
-      pct: e.publishedStudentBusinessSellers > 0 ? 100 : 0,
-      widthPct: e.publishedStudentBusinessSellers > 0 ? 100 : 8,
-      bg: "bg-[#4E2A84]",
+      label: "First-time successful sellers",
+      count: bp.newSuccessfulSellers,
+      pct: bp.newSuccessfulPct,
+      color: "#4E2A84",
     },
     {
-      label: `Active in Period (${e.activeStudentBusinessSellers})`,
-      pct:
-        e.publishedStudentBusinessSellers > 0
-          ? Math.min(100, Math.round((e.activeStudentBusinessSellers / funnelBase) * 100))
-          : 0,
-      widthPct:
-        e.publishedStudentBusinessSellers > 0
-          ? Math.max(14, Math.min(100, Math.round((e.activeStudentBusinessSellers / funnelBase) * 100)))
-          : 8,
-      bg: "bg-[#5F3C9A]",
+      label: "Returning successful sellers",
+      count: bp.returningSuccessfulSellers,
+      pct: bp.returningSuccessfulPct,
+      color: "#589FA5",
     },
     {
-      label: `First-Time Qualifying Entrepreneurs (${e.firstTimeSuccessfulBusinessSellers})`,
-      pct:
-        e.publishedStudentBusinessSellers > 0
-          ? Math.min(100, Math.round((e.firstTimeSuccessfulBusinessSellers / funnelBase) * 100))
-          : 0,
-      widthPct:
-        e.publishedStudentBusinessSellers > 0
-          ? Math.max(
-              14,
-              Math.min(100, Math.round((e.firstTimeSuccessfulBusinessSellers / funnelBase) * 100))
-            )
-          : 8,
-      bg: "bg-[#8A6EC2]",
+      label: "No completed sales",
+      count: bp.noCompletedSalesSellers,
+      pct: bp.noCompletedSalesPct,
+      color: "#D8D3E1",
     },
   ];
+  const donutRadius = 54;
+  const donutCirc = 2 * Math.PI * donutRadius;
+  const donutArcs = participationSegments.reduce<
+    Array<{ label: string; count: number; pct: number; color: string; dash: number; offset: number }>
+  >((acc, seg) => {
+    const used = acc.reduce((sum, item) => sum + item.dash, 0);
+    const dash = bp.totalBusinessSellers > 0 ? (seg.count / bp.totalBusinessSellers) * donutCirc : 0;
+    acc.push({ ...seg, dash, offset: -used });
+    return acc;
+  }, []);
+  const activeSegment = hoveredSegment
+    ? participationSegments.find((s) => s.label === hoveredSegment) ?? null
+    : null;
 
   return (
     <div className="space-y-6">
       {/* Header + Compact MYT Date Selector + Export */}
       <AdminPageHeader
         title="Student Entrepreneurship"
-        subtitle="Track student business adoption, verified earnings, and campus retention."
+        subtitle="Monitor student business participation, sales performance, and campus marketplace activity."
         actions={
           <>
             <div className="relative">
@@ -140,13 +133,7 @@ export function AdminEntrepreneurshipClient({ data }: { data: AdminEntrepreneurs
               />
             </div>
 
-            <a
-              href={exportHref}
-              className="inline-flex h-10 items-center gap-2 rounded-xl border border-[#4E2A84] bg-white px-4 text-[13px] font-semibold text-[#4E2A84] shadow-[0_1px_2px_rgba(20,18,26,0.03)] transition-colors duration-150 hover:bg-[#EDE5F6]/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4E2A84]"
-            >
-              <Download className="h-4 w-4" aria-hidden="true" />
-              <span>Export Analytics</span>
-            </a>
+            <AdminAnalyticsExport key={exportHref} href={exportHref} unavailable={Boolean(data.analyticsError)} />
           </>
         }
       />
@@ -189,7 +176,7 @@ export function AdminEntrepreneurshipClient({ data }: { data: AdminEntrepreneurs
       ) : null}
 
       {data.analyticsError ? (
-        <AdminUnavailableState message={data.analyticsError} />
+        <AdminAnalyticsUnavailable />
       ) : (
         <>
           {/* Row 1 — 4 Grouped Hero KPI Cards */}
@@ -200,6 +187,7 @@ export function AdminEntrepreneurshipClient({ data }: { data: AdminEntrepreneurs
               meta={`${formatCurrencySen(e.studentBusinessEarningsSen)} seller earnings · ${formatCurrencySen(e.avgEarningsPerBusinessSellerSen)} avg/seller`}
               icon={<TrendingUp className="h-5 w-5" aria-hidden="true" />}
               tone="purple"
+              wrapMeta
             />
             <AdminMetricCard
               label="Active Business Sellers"
@@ -224,156 +212,301 @@ export function AdminEntrepreneurshipClient({ data }: { data: AdminEntrepreneurs
             />
           </div>
 
-          {/* Row 2 — 60 / 40 Visual Insight Row */}
+          {/* Row 2 — 50 / 50 Visual Insight Row */}
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
             <AdminCard
-              title="Campus Seller & Revenue Mix"
-              subtitle="Distinguishes recurring Student Businesses from Pre-loved resellers, Services, and Free Items"
-              className="lg:col-span-7"
+              title="Campus Marketplace Activity"
+              subtitle="Student participation across marketplace activities."
+              className="flex flex-col lg:col-span-6"
             >
-              <div className="space-y-4">
-                {[
-                  {
-                    label: "Student Business",
-                    meta: `${formatCurrencySen(e.studentBusinessSalesSen)} · ${e.publishedStudentBusinessSellers} seller${e.publishedStudentBusinessSellers === 1 ? "" : "s"}`,
-                    pct: Math.round((e.publishedStudentBusinessSellers / maxSegmentSellers) * 100),
-                    barClass: "bg-[#4E2A84]",
-                  },
-                  {
-                    label: "Pre-loved Resale",
-                    meta: `${e.preLovedSellersCount} seller${e.preLovedSellersCount === 1 ? "" : "s"} · ${e.preLovedCompletedTransactions} completed`,
-                    pct: Math.round((e.preLovedSellersCount / maxSegmentSellers) * 100),
-                    barClass: "bg-[#00A3A6]",
-                  },
-                  {
-                    label: "Student Services",
-                    meta: `${e.activeServiceProviders} provider${e.activeServiceProviders === 1 ? "" : "s"} · ${stats.services.completedServices} completed`,
-                    pct: Math.round((e.activeServiceProviders / maxSegmentSellers) * 100),
-                    barClass: "bg-[#1D70B8]",
-                  },
-                ].map((seg) => (
-                  <div key={seg.label} className="space-y-1.5">
-                    <div className="flex flex-wrap items-baseline justify-between gap-2 text-[13px]">
-                      <span className="font-semibold text-[#14121A]">{seg.label}</span>
-                      <span className="tabular-nums text-[12.5px] font-medium text-[#4A4656]">
-                        {seg.meta}
-                      </span>
-                    </div>
-                    <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#F0EEF3]">
-                      <div
-                        className={`h-full rounded-full ${seg.barClass} transition-all duration-300`}
-                        style={{ width: `${seg.pct > 0 ? Math.max(8, seg.pct) : 0}%` }}
-                      />
-                    </div>
+              <div className="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="flex flex-col justify-between rounded-2xl border border-[#E7DDF7] bg-[#F3EEFB] p-4">
+                  <div className="flex items-center gap-2 text-[13px] font-semibold text-[#14121A]">
+                    <Store className="h-[18px] w-[18px] shrink-0 text-[#4E2A84]" aria-hidden="true" />
+                    <span>Student Business</span>
                   </div>
-                ))}
+                  <div className="mt-3">
+                    <p className="tabular-nums text-2xl font-extrabold leading-tight text-[#4E2A84]">
+                      {e.publishedStudentBusinessSellers.toLocaleString()}
+                    </p>
+                    <p className="mt-1 text-[12.5px] text-[#4A4656]">
+                      Business seller{e.publishedStudentBusinessSellers === 1 ? "" : "s"}
+                    </p>
+                  </div>
+                </div>
 
-                {/* Explicitly separated non-commercial Free Items row */}
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E6DFF5] bg-[#F5F1FB] px-3.5 py-2.5 text-[12.5px]">
-                  <span className="font-semibold text-[#381C63]">
-                    Free Items{" "}
-                    <span className="font-medium text-[#6B6779]">(Non-commercial)</span>
-                  </span>
-                  <span className="tabular-nums font-semibold text-[#4E2A84]">
-                    {stats.noticeboard.active} active post{stats.noticeboard.active === 1 ? "" : "s"} ·{" "}
-                    {stats.noticeboard.contributors} contributor{stats.noticeboard.contributors === 1 ? "" : "s"}
-                  </span>
+                <div className="flex flex-col justify-between rounded-2xl border border-[#DCEEEB] bg-[#F0F8F7] p-4">
+                  <div className="flex items-center gap-2 text-[13px] font-semibold text-[#14121A]">
+                    <RefreshCw className="h-[18px] w-[18px] shrink-0 text-[#008386]" aria-hidden="true" />
+                    <span>Pre-loved Resale</span>
+                  </div>
+                  <div className="mt-3">
+                    <p className="tabular-nums text-2xl font-extrabold leading-tight text-[#008386]">
+                      {e.preLovedSellersCount.toLocaleString()}
+                    </p>
+                    <p className="mt-1 text-[12.5px] text-[#4A4656] tabular-nums">
+                      Seller{e.preLovedSellersCount === 1 ? "" : "s"} · {e.preLovedCompletedTransactions.toLocaleString()} completed
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-col justify-between rounded-2xl border border-[#D9EAF6] bg-[#EEF6FB] p-4">
+                  <div className="flex items-center gap-2 text-[13px] font-semibold text-[#14121A]">
+                    <BriefcaseBusiness className="h-[18px] w-[18px] shrink-0 text-[#1D70B8]" aria-hidden="true" />
+                    <span>Student Services</span>
+                  </div>
+                  <div className="mt-3">
+                    <p className="tabular-nums text-2xl font-extrabold leading-tight text-[#1D70B8]">
+                      {e.activeServiceProviders.toLocaleString()}
+                    </p>
+                    <p className="mt-1 text-[12.5px] text-[#4A4656] tabular-nums">
+                      Provider{e.activeServiceProviders === 1 ? "" : "s"} · {stats.services.completedServices.toLocaleString()} completed
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-col justify-between rounded-2xl border border-[#EAE5DA] bg-[#F7F5F0] p-4">
+                  <div className="flex flex-wrap items-center gap-1.5 text-[13px] font-semibold text-[#14121A]">
+                    <Gift className="h-[18px] w-[18px] shrink-0 text-[#6E5A3E]" aria-hidden="true" />
+                    <span>Free Items</span>
+                    <span className="text-[11px] font-medium text-[#6B6779]">(Non-commercial)</span>
+                  </div>
+                  <div className="mt-3">
+                    <p className="tabular-nums text-2xl font-extrabold leading-tight text-[#6E5A3E]">
+                      {stats.noticeboard.contributors.toLocaleString()}
+                    </p>
+                    <p className="mt-1 text-[12.5px] text-[#4A4656] tabular-nums">
+                      Contributor{stats.noticeboard.contributors === 1 ? "" : "s"} · {stats.noticeboard.active.toLocaleString()} active post{stats.noticeboard.active === 1 ? "" : "s"}
+                    </p>
+                  </div>
                 </div>
               </div>
+
+              <p className="mt-3 text-[12px] text-[#6B6779]">
+                Participation categories may include the same student.
+              </p>
             </AdminCard>
 
             <AdminCard
-              title="Seller Adoption Funnel"
-              subtitle="Progression from published storefront to qualifying entrepreneur"
-              className="lg:col-span-5"
+              title="Student Business Sales Progress"
+              subtitle="Sales achievement of student business sellers within the selected period."
+              className="flex flex-col lg:col-span-6"
             >
-              <div className="space-y-2.5">
-                {funnelSteps.map((step) => (
-                  <div
-                    key={step.label}
-                    className="flex items-center justify-between gap-3 rounded-xl bg-[#FAF9FC] p-1.5"
+              {bp.totalBusinessSellers === 0 ? (
+                <div className="flex flex-1 flex-col items-center justify-center gap-4 py-3 text-center">
+                  <svg
+                    viewBox="0 0 148 148"
+                    className="h-[160px] w-[160px] shrink-0"
+                    role="img"
+                    aria-label="0 business sellers in selected period"
                   >
-                    <div
-                      className={`min-w-0 rounded-lg px-3 py-2 text-[12.5px] font-semibold text-white ${step.bg}`}
-                      style={{ width: `${step.widthPct}%` }}
+                    <circle
+                      cx="74"
+                      cy="74"
+                      r={donutRadius}
+                      fill="none"
+                      stroke="#EFEBF5"
+                      strokeWidth="19"
+                    />
+                    <text
+                      x="74"
+                      y="71"
+                      textAnchor="middle"
+                      className="fill-[#14121A] text-[24px] font-extrabold"
                     >
-                      <span className="block truncate">{step.label}</span>
-                    </div>
-                    <span className="tabular-nums shrink-0 pr-2 text-[12.5px] font-bold text-[#4A4656]">
-                      {step.pct}%
-                    </span>
+                      0
+                    </text>
+                    <text
+                      x="74"
+                      y="88"
+                      textAnchor="middle"
+                      className="fill-[#6B6779] text-[10.5px] font-medium"
+                    >
+                      Business sellers
+                    </text>
+                  </svg>
+                  <p className="text-[13px] text-[#6B6779]">
+                    No student business participation data for this period.
+                  </p>
+                </div>
+              ) : (
+                <div className="flex flex-1 flex-col items-center justify-between gap-5 py-1">
+                  <div className="relative shrink-0">
+                    <svg
+                      viewBox="0 0 148 148"
+                      className="h-[160px] w-[160px] shrink-0"
+                      role="img"
+                      aria-label={`Student business sales progress totaling ${bp.totalBusinessSellers} business sellers`}
+                    >
+                      <circle
+                        cx="74"
+                        cy="74"
+                        r={donutRadius}
+                        fill="none"
+                        stroke="#EFEBF5"
+                        strokeWidth="19"
+                      />
+                      {donutArcs.map((a) =>
+                        a.count > 0 ? (
+                          <circle
+                            key={a.label}
+                            cx="74"
+                            cy="74"
+                            r={donutRadius}
+                            fill="none"
+                            stroke={a.color}
+                            strokeWidth={hoveredSegment === a.label ? "21" : "19"}
+                            strokeDasharray={`${a.dash} ${donutCirc}`}
+                            strokeDashoffset={a.offset}
+                            transform="rotate(-90 74 74)"
+                            tabIndex={0}
+                            aria-label={`${a.label}: ${a.count} (${a.pct}% of business sellers)`}
+                            onMouseEnter={() => setHoveredSegment(a.label)}
+                            onMouseLeave={() => setHoveredSegment(null)}
+                            onFocus={() => setHoveredSegment(a.label)}
+                            onBlur={() => setHoveredSegment(null)}
+                            className="cursor-pointer transition-[stroke-width] duration-150 focus:outline-none"
+                          >
+                            <title>{`${a.label}: ${a.count} (${a.pct}%)`}</title>
+                          </circle>
+                        ) : null
+                      )}
+                      <text
+                        x="74"
+                        y="71"
+                        textAnchor="middle"
+                        className="fill-[#14121A] text-[24px] font-extrabold"
+                      >
+                        {bp.totalBusinessSellers}
+                      </text>
+                      <text
+                        x="74"
+                        y="88"
+                        textAnchor="middle"
+                        className="fill-[#6B6779] text-[10.5px] font-medium"
+                      >
+                        Business sellers
+                      </text>
+                    </svg>
+                    {activeSegment ? (
+                      <div
+                        role="status"
+                        className="pointer-events-none absolute -bottom-2 left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded-lg border border-[#E2E0EB] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#14121A] shadow-sm"
+                      >
+                        {activeSegment.label}: {activeSegment.count} ({activeSegment.pct}%)
+                      </div>
+                    ) : null}
                   </div>
-                ))}
-              </div>
 
-              <div className="mt-4 flex items-center justify-between border-t border-[#F0EEF3] pt-3 text-[12.5px]">
-                <span className="font-medium text-[#6B6779]">
-                  First-Time Marketplace Sellers (Any)
-                </span>
-                <span className="tabular-nums font-bold text-[#14121A]">
-                  {e.firstTimeSuccessfulSellers}
-                </span>
-              </div>
+                  <ul className="w-full space-y-2.5 text-[13px]">
+                    {participationSegments.map((seg) => (
+                      <li
+                        key={seg.label}
+                        className="flex items-center justify-between gap-3"
+                      >
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <span
+                            className="h-2.5 w-2.5 shrink-0 rounded-full"
+                            style={{ backgroundColor: seg.color }}
+                            aria-hidden="true"
+                          />
+                          <span className="font-medium text-[#14121A]">{seg.label}</span>
+                        </div>
+                        <div className="flex shrink-0 items-baseline gap-2.5 tabular-nums">
+                          <span className="text-[12px] text-[#6B6779]">{seg.pct}%</span>
+                          <span className="min-w-[1.5rem] text-right font-bold text-[#14121A]">
+                            {seg.count}
+                          </span>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </AdminCard>
           </div>
 
           {/* Row 3 — 50 / 50 Detail Row */}
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
             <AdminCard
-              title="Verified Earnings Breakdown"
-              subtitle="Student business net sales split between seller earnings and 2% platform commission"
-              className="lg:col-span-6"
+              title="Student Business Earnings"
+              subtitle="Distribution of verified student business net sales."
+              className="flex flex-col lg:col-span-6"
             >
-              {/* Proportional stacked bar */}
-              <div className="mb-4 flex h-3 w-full overflow-hidden rounded-full bg-[#F0EEF3]">
-                {e.studentBusinessSalesSen > 0 ? (
-                  <>
-                    <div
-                      className="h-full bg-[#4E2A84]"
-                      style={{ width: `${sellerSharePct}%` }}
-                      title={`Net Seller Earnings (${sellerSharePct}%)`}
-                    />
-                    <div
-                      className="h-full bg-[#00A3A6]"
-                      style={{ width: `${Math.max(2, commissionSharePct)}%` }}
-                      title={`Platform Commission (${commissionSharePct}%)`}
-                    />
-                  </>
-                ) : null}
+              {/* A. Total Net Sales summary panel */}
+              <div className="rounded-2xl border border-[#E7DDF7] bg-[#F3EEFB] px-4 py-3.5">
+                <p className="text-[12.5px] font-medium text-[#4A4656]">Total Net Sales</p>
+                <p className="mt-1 tabular-nums text-2xl font-extrabold tracking-tight text-[#4E2A84]">
+                  {formatCurrencySen(e.studentBusinessSalesSen)}
+                </p>
+                <p className="mt-0.5 text-[12px] text-[#6B6779]">Before platform commission</p>
               </div>
 
-              <dl className="divide-y divide-[#F0EEF3] text-[13px]">
-                <div className="flex items-center justify-between py-2.5 first:pt-0">
-                  <dt className="flex items-center gap-2 font-medium text-[#4A4656]">
-                    <span className="h-2.5 w-2.5 rounded-full bg-[#4E2A84]" aria-hidden="true" />
-                    Net Seller Earnings (Pre-Withdrawal)
-                  </dt>
-                  <dd className="tabular-nums font-bold text-[#14121A]">
+              {/* B. Seller Earnings & Platform Commission tiles */}
+              <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="rounded-2xl border border-[#E9E2F5] bg-[#F7F4FB] p-3.5">
+                  <p className="text-[12.5px] font-medium text-[#4A4656]">Seller Earnings</p>
+                  <p className="mt-1 tabular-nums text-xl font-extrabold text-[#4E2A84]">
                     {formatCurrencySen(e.studentBusinessEarningsSen)}
-                  </dd>
+                  </p>
+                  <p className="mt-1 text-[12px] text-[#6B6779]">Before withdrawals</p>
                 </div>
-                <div className="flex items-center justify-between py-2.5">
-                  <dt className="flex items-center gap-2 font-medium text-[#4A4656]">
-                    <span className="h-2.5 w-2.5 rounded-full bg-[#00A3A6]" aria-hidden="true" />
-                    Platform Commission (2%)
-                  </dt>
-                  <dd className="tabular-nums font-semibold text-[#14121A]">
+
+                <div className="rounded-2xl border border-[#DCEEEB] bg-[#F0F8F7] p-3.5">
+                  <p className="text-[12.5px] font-medium text-[#4A4656]">Platform Commission</p>
+                  <p className="mt-1 tabular-nums text-xl font-extrabold text-[#008386]">
                     {formatCurrencySen(businessCommissionSen)}
-                  </dd>
+                  </p>
+                  <p className="mt-1 text-[12px] text-[#6B6779]">2% applicable rate</p>
                 </div>
-                <div className="flex items-center justify-between py-2.5">
-                  <dt className="font-semibold text-[#14121A]">Student Business Net Sales</dt>
-                  <dd className="tabular-nums font-bold text-[#4E2A84]">
-                    {formatCurrencySen(e.studentBusinessSalesSen)}
-                  </dd>
+              </div>
+
+              {/* C. Dynamic proportional distribution bar */}
+              <div className="mt-3.5">
+                <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-[#F0EEF3]">
+                  {e.studentBusinessSalesSen > 0 ? (
+                    <>
+                      {e.studentBusinessEarningsSen > 0 ? (
+                        <div
+                          className="h-full bg-[#4E2A84]"
+                          style={{ width: `${sellerSharePct}%` }}
+                          title={`Seller Earnings (${sellerSharePct}%)`}
+                        />
+                      ) : null}
+                      {businessCommissionSen > 0 ? (
+                        <div
+                          className="h-full bg-[#00A3A6]"
+                          style={{ width: `${commissionSharePct}%` }}
+                          title={`Platform Commission (${commissionSharePct}%)`}
+                        />
+                      ) : null}
+                    </>
+                  ) : null}
                 </div>
-                <div className="flex items-center justify-between pt-2.5">
-                  <dt className="font-medium text-[#6B6779]">Avg Earnings / Active Business Seller</dt>
-                  <dd className="tabular-nums font-semibold text-[#14121A]">
-                    {formatCurrencySen(e.avgEarningsPerBusinessSellerSen)}
-                  </dd>
+                <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-[#6B6779] tabular-nums">
+                  {e.studentBusinessSalesSen > 0 ? (
+                    <>
+                      <span>{sellerSharePct}% seller earnings</span>
+                      <span>{commissionSharePct}% commission</span>
+                    </>
+                  ) : (
+                    <span>No verified student business sales in this period.</span>
+                  )}
                 </div>
-              </dl>
+              </div>
+
+              {/* D. Average Earnings per Active Seller */}
+              <div className="mt-4 flex flex-wrap items-baseline justify-between gap-2 border-t border-[#F0EEF3] pt-3.5">
+                <div>
+                  <p className="text-[13px] font-semibold text-[#14121A]">
+                    Average Earnings per Active Seller
+                  </p>
+                  <p className="text-[11.5px] text-[#6B6779]">Before withdrawals</p>
+                </div>
+                <p className="tabular-nums text-lg font-extrabold text-[#14121A]">
+                  {formatCurrencySen(e.avgEarningsPerBusinessSellerSen)}
+                </p>
+              </div>
             </AdminCard>
 
             <AdminCard

@@ -1,6 +1,6 @@
 const memberSections = new Set([
   "account", "cart", "checkout", "favourites", "free-items", "listing", "listings",
-  "marketplace", "messages", "notifications", "orders", "requests", "sell", "seller", "services", "store",
+  "marketplace", "messages", "notifications", "orders", "requests", "rewards", "sell", "seller", "services", "store",
 ]);
 
 /** Route-level guest gating. Existing page and action authorization still checks roles and ownership. */
@@ -16,6 +16,7 @@ export function guestRouteAccess(pathname: string): "member" | "admin" | "api" |
   if (section === "admin") return canonical === "/admin/login" ? "public" : "admin";
   if (section === "api") {
     return canonical === "/api/payments/toyyibpay/callback" ||
+      canonical === "/api/internal/rewards-worker" ||
       /^\/api\/landing-preview\/[0-9a-f]{64}$/.test(canonical) ? "public" : "api";
   }
   return memberSections.has(section) ? "member" : "public";

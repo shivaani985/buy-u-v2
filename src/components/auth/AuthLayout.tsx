@@ -7,7 +7,6 @@ interface AuthLayoutProps {
   accentWord?: string;
   subtitle: string;
   showBrandLockup?: boolean;
-  signInMode?: "member" | "admin";
   children: React.ReactNode;
   footer?: React.ReactNode;
 }
@@ -108,7 +107,6 @@ export function AuthLayout({
   accentWord = "Buy-U",
   subtitle,
   showBrandLockup = true,
-  signInMode,
   children,
   footer,
 }: AuthLayoutProps) {
@@ -264,25 +262,6 @@ export function AuthLayout({
               {subtitle}
             </p>
           </div>
-
-          {signInMode ? (
-            <nav aria-label="Sign-in type" className="mt-4 grid grid-cols-2 gap-1 rounded-xl border border-[#E2E0EB] bg-[#EDE5F6] p-1">
-              {([
-                ["member", "Member", "/login"],
-                ["admin", "Admin", "/admin/login"],
-              ] as const).map(([mode, label, href]) =>
-                mode === signInMode ? (
-                  <span key={mode} aria-current="page" className="flex min-h-11 items-center justify-center rounded-lg bg-[#4E2A84] px-3 text-sm font-semibold text-white">
-                    {label}
-                  </span>
-                ) : (
-                  <Link key={mode} href={href} className="flex min-h-11 items-center justify-center rounded-lg px-3 text-sm font-semibold text-[#4E2A84] hover:bg-white/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4E2A84]">
-                    {label}
-                  </Link>
-                )
-              )}
-            </nav>
-          ) : null}
 
           {/* Form Body */}
           <div className="mt-4 sm:mt-5">{children}</div>

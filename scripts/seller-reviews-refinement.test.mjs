@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import path from "node:path";
 
 import {
   buildSellerReviewViews,
@@ -171,9 +170,8 @@ test("3. Overall rating, distribution, filters, sorting, and 10-per-page paginat
 });
 
 test("4. SH10 Reviews has no Awaiting Reply / pending task labels, and SH07-B removes Earnings Breakdown", () => {
-  const root = path.resolve("C:/FYP VAANI/Buy-U-v2");
   const reviewsUi = fs.readFileSync(
-    path.join(root, "src/components/seller/SellerReviewsClient.tsx"),
+    new URL("../src/components/seller/SellerReviewsClient.tsx", import.meta.url),
     "utf8"
   );
   assert.doesNotMatch(reviewsUi, /Awaiting Reply|Pending Reply|Overdue/i);
@@ -181,7 +179,7 @@ test("4. SH10 Reviews has no Awaiting Reply / pending task labels, and SH07-B re
   assert.match(reviewsUi, /Your Reply/);
 
   const withdrawalsUi = fs.readFileSync(
-    path.join(root, "src/components/seller/SellerWithdrawalsClient.tsx"),
+    new URL("../src/components/seller/SellerWithdrawalsClient.tsx", import.meta.url),
     "utf8"
   );
   assert.doesNotMatch(withdrawalsUi, /Earnings Breakdown/);

@@ -22,7 +22,7 @@ export default async function Page({ params, searchParams }: {
   const summary = {
     id: checkout.id, checkoutCode: checkout.checkoutCode, status: checkout.status,
     paymentStatus: checkout.paymentStatus, transactionRef: checkout.transactionRef, billCode: checkout.billCode,
-    combinedSubtotalSen: checkout.combinedSubtotalSen, fpxFeeSen: checkout.fpxFeeSen,
+    combinedSubtotalSen: checkout.combinedSubtotalSen, discountSen: checkout.discountSen, fpxFeeSen: checkout.fpxFeeSen,
     totalPaidSen: checkout.totalPaidSen, paymentDeadline: checkout.paymentDeadline, createdAt: checkout.createdAt,
     orders: checkout.orders.map(({ id, sellerName, orderCode, items }) => ({
       id, sellerName, orderCode,

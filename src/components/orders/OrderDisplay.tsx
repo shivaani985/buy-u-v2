@@ -2,7 +2,7 @@ import { formatFoodDate } from "@/lib/food";
 import Link from "next/link";
 import { ArrowLeft, Package, RotateCcw } from "lucide-react";
 import type { ReactNode } from "react";
-import { formatSenToRm } from "@/lib/format";
+import { formatCurrencySen, formatSenToRm } from "@/lib/format";
 import { formatMytDateTime } from "@/lib/financials/policy";
 import type { OrderStatusBadge } from "@/lib/orders/lifecycle";
 import type { ItemRepurchaseState } from "@/lib/reviews/presentation";
@@ -237,11 +237,13 @@ export function OrderSection({ title, children }: { title: string; children: Rea
 
 export function OrderAmounts({
   subtotal,
+  discount = 0,
   fpxFee,
   total,
   totalLabel = "Order amount",
 }: {
   subtotal: number;
+  discount?: number;
   fpxFee: number;
   total: number;
   totalLabel?: string;
@@ -250,17 +252,23 @@ export function OrderAmounts({
     <dl className="space-y-2 text-sm text-[#3E3B4B]">
       <div className="flex justify-between gap-3">
         <dt>Item subtotal</dt>
-        <dd className="tabular-price font-semibold">{formatSenToRm(subtotal)}</dd>
+        <dd className="tabular-price font-semibold">{formatCurrencySen(subtotal)}</dd>
       </div>
+      {discount > 0 && (
+        <div className="flex justify-between gap-3 text-[#008386]">
+          <dt className="min-w-0 font-medium">Rewards Coupon</dt>
+          <dd className="tabular-price shrink-0 whitespace-nowrap font-bold">- {formatCurrencySen(discount)}</dd>
+        </div>
+      )}
       {fpxFee > 0 && (
         <div className="flex justify-between gap-3">
           <dt>FPX fee</dt>
-          <dd className="tabular-price font-semibold">{formatSenToRm(fpxFee)}</dd>
+          <dd className="tabular-price font-semibold">{formatCurrencySen(fpxFee)}</dd>
         </div>
       )}
       <div className="flex justify-between gap-3 border-t border-[#ECEAF2] pt-2.5 font-extrabold text-[#14121A]">
         <dt>{totalLabel}</dt>
-        <dd className="tabular-price text-base text-[#4E2A84]">{formatSenToRm(total)}</dd>
+        <dd className="tabular-price text-base text-[#4E2A84]">{formatCurrencySen(total)}</dd>
       </div>
     </dl>
   );

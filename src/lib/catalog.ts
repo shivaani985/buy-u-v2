@@ -74,8 +74,6 @@ interface RawFreeNoticeRow {
 interface RawPublicProfileRow {
   id: string;
   display_name: string | null;
-  university_role: string | null;
-  faculty: string | null;
 }
 
 function mapListingType(row: RawListingRow): ListingType {
@@ -86,11 +84,9 @@ function mapListingType(row: RawListingRow): ListingType {
   return "preloved";
 }
 
-function formatRoleBadge(role: string | null | undefined): string {
-  const lower = (role ?? "").toLowerCase();
-  if (lower === "staff") return "UMS Staff";
-  if (lower === "student") return "Verified Student";
-  return "Campus Member";
+function normalizeListingCondition(value: string | null | undefined): string {
+  const condition = value?.trim().toLowerCase() ?? "";
+  return condition === "new/unused" ? "new" : condition;
 }
 
 export function filterListings(
@@ -100,7 +96,7 @@ export function filterListings(
   const query = filters.q?.trim().toLowerCase() ?? "";
   const category = filters.category?.trim().toLowerCase() ?? "";
   const type = filters.type && filters.type !== "all" ? filters.type : null;
-  const condition = filters.condition?.trim().toLowerCase() ?? "";
+  const condition = normalizeListingCondition(filters.condition);
   const availability = filters.availability ?? "";
   const collectionArea = filters.collectionArea?.trim().toLowerCase() ?? "";
   const serviceMode = filters.serviceMode?.trim().toLowerCase() ?? "";
@@ -134,8 +130,8 @@ export function filterListings(
       return false;
     }
     if (condition) {
-      const itemCond = (item.condition ?? "").toLowerCase();
-      if (!itemCond.includes(condition)) {
+      const itemCond = normalizeListingCondition(item.condition);
+      if (itemCond !== condition) {
         return false;
       }
     }
@@ -419,7 +415,7 @@ export async function getListings(
       memberIds.length > 0
         ? supabase
             .from("public_profiles")
-            .select("id, display_name, university_role, faculty")
+            .select("id, display_name")
             .in("id", memberIds)
         : Promise.resolve({ data: [], error: null }),
       serviceClient && listingRows.length > 0
@@ -539,8 +535,8 @@ export async function getListings(
         collectionAreaId: row.collection_area_id,
         serviceMode: row.service_mode ?? null,
         sellerDisplayName: seller?.display_name || "UMS Campus Member",
-        sellerBadge: formatRoleBadge(seller?.university_role),
-        sellerFaculty: seller?.faculty ?? null,
+        sellerBadge: "Verified Student",
+        sellerFaculty: null,
         rating: metrics?.effectiveRating ?? null,
         reviewCount: metrics?.effectiveReviewCount ?? 0,
         ratingSource: metrics?.ratingSource ?? "none",
@@ -571,8 +567,8 @@ export async function getListings(
         imageUrls: resolvedUrls,
         imageAlt: row.title,
         sellerDisplayName: contributor?.display_name || "UMS Campus Member",
-        sellerBadge: formatRoleBadge(contributor?.university_role),
-        sellerFaculty: contributor?.faculty ?? null,
+        sellerBadge: "Campus Member",
+        sellerFaculty: null,
         createdAt: row.renewed_at ?? row.published_at ?? row.created_at,
         freeVisibility: { expiresAt: row.expires_at, snapshotAt: freeSnapshotAt },
         isDemo: false,

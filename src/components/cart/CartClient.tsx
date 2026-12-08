@@ -23,7 +23,7 @@ import {
   reconfirmFoodScheduleAction,
   updateCartItemQuantityAction,
 } from "@/app/cart/actions";
-import type { CartItemView, CartSummary } from "@/lib/buyer/cart";
+import { cartHasPhysicalItems, type CartItemView, type CartSummary } from "@/lib/buyer/cart";
 import { formatFoodDate } from "@/lib/food";
 import { formatSenToRm } from "@/lib/format";
 import { formatServiceModeLabel } from "@/lib/orders/service-attachments";
@@ -333,8 +333,34 @@ export function CartClient({ summary }: CartClientProps) {
 
   return (
     <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start lg:gap-6">
-      {/* Left column (~67%): Selection Toolbar + Active Seller Cards + Separate Unavailable Card */}
+      {/* Left column (~67%): Campus Handover Notice + Selection Toolbar + Active Seller Cards + Separate Unavailable Card */}
       <div className="space-y-4 lg:col-span-8">
+        {cartHasPhysicalItems(summary) ? (
+          <div
+            role="note"
+            aria-label="Campus handover notice"
+            className="flex items-start gap-3.5 rounded-[16px] border border-[#F5D66B] bg-[#FFFBEA] px-4 py-3 text-xs leading-relaxed text-[#3D3520] sm:items-center sm:px-5 sm:text-[13px]"
+          >
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#FDE68A] text-[#4E2A84]">
+              <MapPin className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <span
+              aria-hidden="true"
+              className="hidden h-10 w-px shrink-0 bg-[#EAD074] sm:inline-block"
+            />
+            <div className="min-w-0">
+              <p className="text-[13.5px] font-bold text-[#4E2A84]">
+                Campus handover only
+              </p>
+              <p className="mt-0.5 text-[12.5px] text-[#3D3520]">
+                Physical items must be collected within UMSKAL. Shipping and
+                courier delivery are not supported. Arrange collection with your
+                seller at a safe campus location.
+              </p>
+            </div>
+          </div>
+        ) : null}
+
         {/* Compact Selection & Quick-Clean Toolbar */}
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-[16px] border border-[#E2E0EB] bg-white px-4 py-3 shadow-[0_1px_4px_rgba(20,18,26,0.03)] sm:px-5">
           <label className="inline-flex cursor-pointer items-center gap-2.5 text-[13.5px] font-semibold text-[#14121A]">

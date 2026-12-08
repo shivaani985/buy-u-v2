@@ -28,7 +28,6 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
       title="Sign in to"
       accentWord="Buy-U"
       showBrandLockup={false}
-      signInMode="member"
       subtitle="Use your official Universiti Malaysia Sabah student (@iluv.ums.edu.my) or staff (@ums.edu.my) account to access the Buy-U marketplace."
       footer={
         <p>

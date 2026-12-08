@@ -1,0 +1,65 @@
+.surface {
+  background: var(--bu-card);
+  border: 1px solid var(--bu-border);
+  border-radius: 1rem;
+  min-width: 0;
+}
+
+.button,
+.secondary {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: .5rem;
+  min-height: 44px;
+  padding: .625rem 1rem;
+  border-radius: .75rem;
+  font-size: .875rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.button { background: var(--bu-purple); color: white; }
+.button:hover:not(:disabled) { background: var(--bu-purple-dark); }
+.secondary { border: 1px solid var(--bu-border); color: var(--bu-purple); background: white; }
+.secondary:hover:not(:disabled) { background: var(--bu-purple-soft); }
+.button:disabled { color: var(--bu-ink-secondary); background: var(--bu-muted); cursor: not-allowed; }
+
+.button:focus-visible,
+.secondary:focus-visible,
+.control:focus-visible,
+.check:focus-visible {
+  outline: 2px solid var(--bu-purple);
+  outline-offset: 3px;
+}
+
+.control {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  margin-top: .375rem;
+  padding: .625rem .75rem;
+  border: 1px solid #827b90;
+  border-radius: .625rem;
+  background: white;
+  color: var(--bu-ink);
+  font-size: 1rem;
+  font-weight: 400;
+}
+
+.check { accent-color: var(--bu-purple); }
+.dialog {
+  position: fixed;
+  inset: 0;
+  width: min(28rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  margin: auto;
+  overflow: auto;
+  padding: 1.5rem;
+  border: 1px solid var(--bu-border);
+  border-radius: 1rem;
+  background: white;
+  color: var(--bu-ink);
+}
+.dialog::backdrop { background: rgb(20 18 26 / .52); }

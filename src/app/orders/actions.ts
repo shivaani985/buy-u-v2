@@ -11,7 +11,11 @@ import {
   isUnpaidOrderCancellable,
   isValidPickupPinFormat,
 } from "@/lib/orders/lifecycle";
-import { verifyAndReconcileBillPayment } from "@/lib/payments/toyyibpay-server";
+import {
+  checkToyyibPayFinalNonpayment,
+  releaseReservedCouponIfNonpaymentConclusive,
+  verifyAndReconcileBillPayment,
+} from "@/lib/payments/toyyibpay-server";
 import { evaluateSellerEligibility } from "@/lib/seller/validation";
 import {
   createSupabaseServerClient,
@@ -662,10 +666,7 @@ export async function cancelUnpaidOrderAction(input: {
   }
 
   if (
-    status.toLowerCase() === "expired" ||
-    (status.toLowerCase() === "pending_payment" &&
-      paymentDeadline &&
-      Date.parse(paymentDeadline) <= nowMs)
+    status.toLowerCase() === "expired"
   ) {
     return {
       ok: false,
@@ -706,12 +707,18 @@ export async function cancelUnpaidOrderAction(input: {
     };
   }
 
-  // Verify ToyyibPay bill server-side BEFORE cancelling if a ready bill exists
-  if (billCode && !billCode.startsWith("creating:")) {
-    const verifyRes = await verifyAndReconcileBillPayment({
+  let providerProof: Extract<Awaited<ReturnType<typeof checkToyyibPayFinalNonpayment>>, { conclusive: true }> | undefined;
+  if (billCode) {
+    if (!expectedCode) return { ok: false, outcome: "error", message: "The payment reference could not be verified." };
+    let verifyRes = await verifyAndReconcileBillPayment({
       billCode,
       expectedOrderCode: expectedCode,
     });
+    if (verifyRes.ok && ["pending", "expired", "failed"].includes(verifyRes.outcome)) {
+      const finality = await checkToyyibPayFinalNonpayment({ billCode, checkoutCode: expectedCode });
+      if (finality.conclusive) providerProof = finality;
+      else if (finality.paidSeen) verifyRes = await verifyAndReconcileBillPayment({ billCode, expectedOrderCode: expectedCode });
+    }
 
     if (
       verifyRes.outcome === "confirmed_paid" ||
@@ -736,13 +743,21 @@ export async function cancelUnpaidOrderAction(input: {
       };
     }
 
-    if (!verifyRes.ok) {
+    if (verifyRes.outcome === "late_payment_resolved") {
+      revalidatePath("/orders");
+      revalidatePath("/seller/orders");
+      return {
+        ok: false,
+        outcome: "already_expired",
+        message: "This checkout's late payment has already been resolved and refunded.",
+      };
+    }
+
+    if (!verifyRes.ok || !providerProof) {
       return {
         ok: false,
         outcome: "error",
-        message:
-          verifyRes.message ||
-          "Could not verify payment status before cancellation. Please try again.",
+        message: "Payment finality is still unconfirmed. Your reservation remains held.",
       };
     }
   }
@@ -754,6 +769,7 @@ export async function cancelUnpaidOrderAction(input: {
       p_checkout_session_id: targetSessionId,
       p_order_id: targetSessionId ? null : orderId,
       p_expected_bill_code: billCode,
+      p_provider_checked_at: providerProof?.checkedAt ?? null,
     }
   );
 
@@ -800,7 +816,7 @@ export async function cancelUnpaidOrderAction(input: {
         message: "A previous payment bill request has an uncertain status. Please refresh My Orders before cancelling.",
       };
     }
-    if (msg.includes("BILL_STATE_CHANGED")) {
+    if (msg.includes("NONPAYMENT_NOT_CONCLUSIVE") || msg.includes("BILL_STATE_CHANGED")) {
       revalidatePath("/orders");
       return {
         ok: false,
@@ -841,7 +857,19 @@ export async function cancelUnpaidOrderAction(input: {
       }
     | undefined;
 
+  if (row?.outcome === "cancelled" && targetSessionId && expectedCode) {
+    await releaseReservedCouponIfNonpaymentConclusive({
+      checkoutSessionId: targetSessionId,
+      checkoutCode: expectedCode,
+      billCode,
+      billState,
+      paymentDeadline,
+      providerProof,
+    });
+  }
+
   revalidatePath("/orders");
+  revalidatePath("/rewards");
   revalidatePath("/seller/orders");
   revalidatePath("/seller");
   revalidatePath("/marketplace");

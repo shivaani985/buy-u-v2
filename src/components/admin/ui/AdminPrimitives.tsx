@@ -47,12 +47,14 @@ export function AdminMetricCard({
   meta,
   icon,
   tone = "purple",
+  wrapMeta = false,
 }: {
   label: string;
   value: string;
   meta?: string;
   icon?: ReactNode;
   tone?: AdminMetricTone;
+  wrapMeta?: boolean;
 }) {
   return (
     <div className="flex items-start gap-3.5 rounded-[18px] border border-[#E2E0EB] bg-white p-4 shadow-[0_1px_3px_rgba(20,18,26,0.03)] transition-colors duration-150 hover:border-[#CFCBE0]">
@@ -70,7 +72,9 @@ export function AdminMetricCard({
           {value}
         </p>
         {meta ? (
-          <p className="mt-1 truncate text-[11.5px] text-[#6B6779]">{meta}</p>
+          <p className={`mt-1 text-[11.5px] text-[#6B6779] ${wrapMeta ? "leading-snug" : "truncate"}`}>
+            {meta}
+          </p>
         ) : null}
       </div>
     </div>

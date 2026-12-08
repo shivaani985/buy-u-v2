@@ -50,6 +50,7 @@ import {
 } from "@/components/reviews/ReviewDialog";
 import { ReviewGallery } from "@/components/reviews/ReviewGallery";
 import { evaluateBuyerDisputeEligibility } from "@/lib/disputes/validation";
+import { formatCurrencySen } from "@/lib/format";
 import { REVIEW_STAR_COLOR } from "@/lib/reviews/validation";
 import {
   getProtectionExpiresAt,
@@ -70,6 +71,7 @@ import {
   getPreorderCollectionStart,
   isUnpaidOrderCancellable,
   LATE_PAYMENT_GUIDANCE,
+  shouldShowSafeCollectionReminder,
 } from "@/lib/orders/lifecycle";
 
 function formatStepTime(iso: string | null): string | null {
@@ -213,6 +215,16 @@ export function BuyerOrderDetails({
     fulfilmentAvailable && !order.isServiceOrder
       ? order.items.filter((item) => item.pickupNote || item.pickupWindowStart)
       : [];
+  const showSafeCollectionReminder = shouldShowSafeCollectionReminder({
+    isServiceOrder: order.isServiceOrder,
+    items: order.items,
+    status: effectiveStatus,
+    paymentVerified: order.paymentVerified,
+    reviewing,
+    blocked,
+    refundStatus: order.refund?.status,
+    refundType: order.refund?.refundType,
+  });
 
   const timelineSteps = getOrderTimelineSteps(
     { ...order, status: effectiveStatus },
@@ -450,8 +462,9 @@ export function BuyerOrderDetails({
           <OrderSection title="Payment Summary">
             <OrderAmounts
               subtotal={order.subtotalSen}
+              discount={order.discountSen}
               fpxFee={order.fpxFeeSen}
-              total={order.totalPaidSen}
+              total={Math.max(0, order.subtotalSen - order.discountSen + order.fpxFeeSen)}
             />
 
             <div className="mt-4 rounded-xl border border-[#E6E3EE] bg-[#F8F7FC] p-3.5 text-xs text-[#4A4656]">
@@ -495,7 +508,10 @@ export function BuyerOrderDetails({
                     <span className="font-mono font-semibold text-[#4A4656]">
                       #{order.checkout.checkoutCode}
                     </span>{" "}
-                    totals {formatSenToRm(order.checkout.totalPaidSen)} (includes
+                    totals {formatSenToRm(order.checkout.totalPaidSen)} (
+                    {order.checkout.discountSen > 0
+                      ? `includes -${formatSenToRm(order.checkout.discountSen)} coupon & `
+                      : "includes "}
                     one {formatSenToRm(order.checkout.fpxFeeSen)} FPX fee).
                   </p>
                 ) : null}
@@ -744,6 +760,58 @@ export function BuyerOrderDetails({
         ) : null}
       </section>
 
+      {showSafeCollectionReminder ? (
+        <section
+          role="note"
+          aria-label="Safe collection reminder"
+          className="min-w-0 rounded-2xl bg-[#F0EDF7] p-4 sm:p-5"
+        >
+          <div className="flex items-center gap-2">
+            <ShieldCheck
+              className="h-4 w-4 shrink-0 text-[#4E2A84]"
+              aria-hidden="true"
+            />
+            <h2 className="text-sm font-bold text-[#4E2A84] sm:text-[15px]">
+              Before confirming collection
+            </h2>
+          </div>
+
+          <ul className="mt-3 space-y-2 text-xs leading-relaxed text-[#2E2A38] sm:text-[13px]">
+            <li className="flex items-start gap-2">
+              <Check
+                className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#4E2A84]"
+                aria-hidden="true"
+              />
+              <span>Meet your seller at a safe campus location.</span>
+            </li>
+            <li className="flex items-start gap-2">
+              <Check
+                className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#4E2A84]"
+                aria-hidden="true"
+              />
+              <span>Inspect the item and ensure it matches the listing.</span>
+            </li>
+            <li className="flex items-start gap-2">
+              <Check
+                className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#4E2A84]"
+                aria-hidden="true"
+              />
+              <span>
+                Only share your pickup PIN after receiving and checking your
+                item.
+              </span>
+            </li>
+          </ul>
+
+          <div className="my-3 border-t border-[#DCD6EC]" />
+
+          <p className="text-xs leading-relaxed text-[#4A4656]">
+            If there is a problem with your purchase, use the available dispute
+            or support options.
+          </p>
+        </section>
+      ) : null}
+
       {/* Refund & Dispute Section (Clean Card + Deduplicated Refund Summary) */}
       {order.dispute || order.refund ? (
         <section
@@ -801,7 +869,17 @@ export function BuyerOrderDetails({
                         : "Refund"}{" "}
                       &middot;{" "}
                       <span className="font-mono">{order.refund.refundCode}</span>{" "}
-                      &middot; {formatSenToRm(order.refund.refundAmountSen)}
+                      &middot;{" "}
+                      {order.refund.subsidyRecoverySen > 0 ? (
+                        <>
+                          Buyer cash {formatCurrencySen(order.refund.buyerRefundSen)}{" "}
+                          <span className="font-medium text-[#008386]">
+                            (Gross {formatCurrencySen(order.refund.refundAmountSen)} · Coupon subsidy recovered {formatCurrencySen(order.refund.subsidyRecoverySen)})
+                          </span>
+                        </>
+                      ) : (
+                        formatCurrencySen(order.refund.refundAmountSen)
+                      )}
                     </span>
                     <span className="text-[#6B6779]">
                       Checkout FPX fee is excluded.
@@ -820,9 +898,16 @@ export function BuyerOrderDetails({
                         </span>
                       </p>
                       <span className="font-extrabold text-[#4E2A84]">
-                        {formatSenToRm(order.refund.refundAmountSen)}
+                        {formatCurrencySen(order.refund.buyerRefundSen)}
                       </span>
                     </div>
+                    {order.refund.subsidyRecoverySen > 0 ? (
+                      <p className="text-xs text-[#008386]">
+                        Gross refund {formatCurrencySen(order.refund.refundAmountSen)} · Buyer cash refund{" "}
+                        {formatCurrencySen(order.refund.buyerRefundSen)} · Coupon subsidy recovered{" "}
+                        {formatCurrencySen(order.refund.subsidyRecoverySen)}
+                      </p>
+                    ) : null}
                     <p className="text-xs font-semibold capitalize text-[#008285]">
                       {order.refund.status.replaceAll("_", " ")}
                     </p>

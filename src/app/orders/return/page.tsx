@@ -275,13 +275,16 @@ export default async function OrderPaymentReturnPage({
   // Load the owned checkout summary after server verification
   let referenceCode = expectedRefCode;
   let subtotalSen = 0;
+  let discountSen = 0;
   let totalPaidSen = 0;
   let fpxFeeSen = 100;
   let paymentDeadline: string | null = null;
   let isPaid =
     verification.outcome === "confirmed_paid" ||
     verification.outcome === "already_paid";
-  let isExpired = verification.outcome === "expired";
+  let isExpired =
+    verification.outcome === "expired" ||
+    verification.outcome === "late_payment_resolved";
   let isLateReview = verification.outcome === "late_payment_reconciliation";
   const isFailed = verification.outcome === "failed";
 
@@ -297,7 +300,7 @@ export default async function OrderPaymentReturnPage({
       supabase
         .from("checkout_sessions")
         .select(
-          "checkout_code,status,payment_status,paid_at,combined_subtotal_sen,fpx_fee_sen,total_paid_sen,payment_deadline"
+          "checkout_code,status,payment_status,paid_at,combined_subtotal_sen,discount_sen,fpx_fee_sen,total_paid_sen,payment_deadline"
         )
         .eq("id", ownedCheckoutId)
         .eq("buyer_id", eligibility.userId)
@@ -313,6 +316,7 @@ export default async function OrderPaymentReturnPage({
       referenceCode = checkout.checkout_code;
       totalPaidSen = Number(checkout.total_paid_sen);
       fpxFeeSen = Number(checkout.fpx_fee_sen);
+      discountSen = Math.max(0, Number(checkout.discount_sen ?? 0));
       subtotalSen = Number(
         checkout.combined_subtotal_sen ?? Math.max(0, totalPaidSen - fpxFeeSen)
       );
@@ -330,10 +334,10 @@ export default async function OrderPaymentReturnPage({
       isPaid = false;
     }
   } else if (ownedLegacyOrderId) {
-    const { data: order } = await supabase
+    const { data: order } = await service
       .from("orders")
       .select(
-        "id,order_code,seller_id,status,paid_at,subtotal_sen,fpx_fee_sen,total_paid_sen,collection_area_name,payment_deadline"
+        "id,order_code,seller_id,status,paid_at,subtotal_sen,discount_sen,fpx_fee_sen,total_paid_sen,collection_area_name,payment_deadline"
       )
       .eq("id", ownedLegacyOrderId)
       .eq("buyer_id", eligibility.userId)
@@ -342,6 +346,7 @@ export default async function OrderPaymentReturnPage({
       referenceCode = order.order_code;
       totalPaidSen = Number(order.total_paid_sen);
       fpxFeeSen = Number(order.fpx_fee_sen);
+      discountSen = Math.max(0, Number(order.discount_sen ?? 0));
       subtotalSen = Number(
         order.subtotal_sen ?? Math.max(0, totalPaidSen - fpxFeeSen)
       );
@@ -479,14 +484,23 @@ export default async function OrderPaymentReturnPage({
 
               <div className="flex items-center justify-between gap-3">
                 <dt className="text-[#6B6779]">Subtotal</dt>
-                <dd className="tabular-price font-medium text-[#14121A]">
+                <dd className="tabular-price shrink-0 whitespace-nowrap font-medium text-[#14121A]">
                   {formatSenToRm(subtotalSen)}
                 </dd>
               </div>
 
+              {discountSen > 0 ? (
+                <div className="flex items-center justify-between gap-3 text-[#008386]">
+                  <dt className="font-medium">Rewards Coupon</dt>
+                  <dd className="tabular-price shrink-0 whitespace-nowrap font-bold">
+                    - {formatSenToRm(discountSen)}
+                  </dd>
+                </div>
+              ) : null}
+
               <div className="flex items-center justify-between gap-3">
                 <dt className="text-[#6B6779]">FPX Fee</dt>
-                <dd className="tabular-price font-medium text-[#14121A]">
+                <dd className="tabular-price shrink-0 whitespace-nowrap font-medium text-[#14121A]">
                   {formatSenToRm(fpxFeeSen)}
                 </dd>
               </div>

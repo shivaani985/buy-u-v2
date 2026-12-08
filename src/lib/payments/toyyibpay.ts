@@ -63,6 +63,7 @@ export function buildToyyibPayCreateBillPayload(input: {
   orderCode: string;
   itemCount: number;
   subtotalSen: number;
+  discountSen?: number;
   fpxFeeSen: number;
   totalPaidSen: number;
   buyerName: string;
@@ -72,10 +73,15 @@ export function buildToyyibPayCreateBillPayload(input: {
   callbackUrl: string;
   paymentDeadlineIso: string;
 }): ToyyibPayCreateBillRequest {
-  const expectedTotal = Math.floor(input.subtotalSen) + Math.floor(input.fpxFeeSen);
+  const safeDiscount =
+    Number.isFinite(input.discountSen) && (input.discountSen ?? 0) > 0
+      ? Math.floor(input.discountSen!)
+      : 0;
+  const expectedTotal =
+    Math.floor(input.subtotalSen) - safeDiscount + Math.floor(input.fpxFeeSen);
   if (Math.floor(input.totalPaidSen) !== expectedTotal) {
     throw new Error(
-      `Total payable (${input.totalPaidSen}) must equal subtotal (${input.subtotalSen}) + FPX fee (${input.fpxFeeSen}).`
+      `Total payable (${input.totalPaidSen}) must equal subtotal (${input.subtotalSen}) - discount (${safeDiscount}) + FPX fee (${input.fpxFeeSen}).`
     );
   }
 
@@ -244,8 +250,8 @@ export function evaluateToyyibPayVerification(input: {
     };
   }
 
-  // Status "2" = still pending at bank
-  if (tx.billpaymentStatus === "2") {
+  // Status "2" or "4" = still pending/unresolved per official ToyyibPay API reference
+  if (tx.billpaymentStatus === "2" || tx.billpaymentStatus === "4") {
     return {
       action: "await_verification",
       reason: "FPX transaction is still pending bank confirmation.",
@@ -332,5 +338,71 @@ export function evaluateToyyibPayVerification(input: {
     action: "confirm_paid",
     transactionRef: txRef,
     amountSen: paidSen,
+  };
+}
+
+/**
+ * Evaluates whether provider evidence conclusively establishes final nonpayment
+ * for a reserved coupon. Treats status "2", "4", unknown statuses, API errors,
+ * or local expiry without provider finality as unresolved (fail-safe).
+ */
+export function evaluateAuthoritativeNonpayment(input: {
+  billCode: string;
+  expectedOrderCode: string;
+  billFinalityConfirmed: boolean;
+  unfilteredTransactionsChecked: boolean;
+  transactions: unknown;
+}): { conclusive: boolean; reason: string } {
+  if (!input.billFinalityConfirmed) {
+    return {
+      conclusive: false,
+      reason: "Provider bill is not confirmed inactive or expired.",
+    };
+  }
+  if (!input.unfilteredTransactionsChecked) {
+    return {
+      conclusive: false,
+      reason: "Fresh unfiltered provider transaction check is required.",
+    };
+  }
+  // The provider caps the response at 5,000 rows, so a full page cannot prove absence.
+  if (!Array.isArray(input.transactions) || input.transactions.length >= 5000) {
+    return { conclusive: false, reason: "Provider transaction list is invalid or may be truncated." };
+  }
+  const invoiceAmounts = new Map<string, number>();
+  for (const tx of input.transactions) {
+    if (
+      !tx || typeof tx !== "object" || Array.isArray(tx) ||
+      typeof tx.billExternalReferenceNo !== "string" ||
+      tx.billExternalReferenceNo.trim() !== input.expectedOrderCode.trim() ||
+      // Some documented rows omit billCode. The unfiltered request is scoped to the confirmed bill.
+      ("billCode" in tx && (typeof tx.billCode !== "string" || tx.billCode.trim() !== input.billCode.trim())) ||
+      typeof tx.billpaymentStatus !== "string" ||
+      typeof tx.billpaymentInvoiceNo !== "string" || !tx.billpaymentInvoiceNo.trim() ||
+      typeof tx.billpaymentAmount !== "string"
+    ) {
+      return { conclusive: false, reason: "Provider transaction record is malformed or does not match the checkout." };
+    }
+    const status = tx.billpaymentStatus.trim();
+    if (status === "1") {
+      return { conclusive: false, reason: "Verified successful payment found." };
+    }
+    if (status === "2" || status === "4") {
+      return { conclusive: false, reason: `Unresolved pending status "${status}" found.` };
+    }
+    if (status !== "3") {
+      return { conclusive: false, reason: `Unsupported provider status "${status}" found.` };
+    }
+    const amount = parseToyyibPayAmountToSen(tx.billpaymentAmount);
+    const invoice = tx.billpaymentInvoiceNo.trim();
+    const previousAmount = invoiceAmounts.get(invoice);
+    if (amount === null || !Number.isSafeInteger(amount) || (previousAmount !== undefined && previousAmount !== amount)) {
+      return { conclusive: false, reason: "Provider transaction amounts are invalid or contradictory." };
+    }
+    invoiceAmounts.set(invoice, amount);
+  }
+  return {
+    conclusive: true,
+    reason: "Provider bill is final and unfiltered transactions show no paid or pending records.",
   };
 }

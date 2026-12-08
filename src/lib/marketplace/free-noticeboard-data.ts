@@ -1,5 +1,9 @@
 import { evaluateBuyerEligibility } from "@/lib/buyer/validation";
 import { evaluateSellerEligibility } from "@/lib/seller/validation";
+import {
+  freeNoticeEmptyDedupeKey,
+  parseFreeNoticeEmptyDedupeKey,
+} from "@/lib/marketplace/free-noticeboard";
 import { readOrderPages } from "@/lib/orders/read";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { getServerServiceClient } from "@/lib/supabase/service";
@@ -30,7 +34,15 @@ export async function getFreeNoticeboardData(session: AuthSessionSummary) {
     name: session.profile?.display_name?.trim() || session.profile?.full_name?.trim() || "",
     matric: "",
   };
-  const empty = { buyer, seller, identity, posts: [] as FreeNoticePost[], error: "", serverNow: Date.now() };
+  const empty = {
+    buyer,
+    seller,
+    identity,
+    posts: [] as FreeNoticePost[],
+    notifiedPostIds: [] as string[],
+    error: "",
+    serverNow: Date.now(),
+  };
   if (!buyer.eligible || !buyer.userId) return empty;
 
   const supabase = await createSupabaseServerClient();
@@ -73,10 +85,30 @@ export async function getFreeNoticeboardData(session: AuthSessionSummary) {
     }
   }
 
+  const notifiedPostIds: string[] = [];
+  if (service) {
+    const dedupeKeys = [...rows.values()]
+      .filter((row) => row.contributor_id !== buyer.userId && row.status === "active")
+      .map((row) => freeNoticeEmptyDedupeKey(row.id, buyer.userId!));
+    for (let start = 0; start < dedupeKeys.length; start += 60) {
+      const chunk = dedupeKeys.slice(start, start + 60);
+      const { data: notifRows } = await service
+        .from("notifications")
+        .select("dedupe_key")
+        .in("dedupe_key", chunk);
+      for (const item of (notifRows ?? []) as Array<{ dedupe_key: string | null }>) {
+        if (!item.dedupe_key) continue;
+        const postId = parseFreeNoticeEmptyDedupeKey(item.dedupe_key, buyer.userId);
+        if (postId) notifiedPostIds.push(postId);
+      }
+    }
+  }
+
   return {
     ...empty,
     identity: { ...identity, matric: profile?.data?.matric_number?.trim() ?? "" },
     serverNow: Date.now(),
+    notifiedPostIds,
     posts: [...rows.values()].map((row): FreeNoticePost => ({
       id: row.id, contributorId: row.contributor_id,
       donor: names.get(row.contributor_id) ?? ((row.contributor_id === buyer.userId ? identity.name : "") || "Campus student"),

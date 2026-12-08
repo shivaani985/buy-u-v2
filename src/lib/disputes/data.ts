@@ -66,6 +66,7 @@ export interface SellerDisputeItemView extends OrderDisputeSummaryView {
   orderStatus: string;
   buyerName: string;
   subtotalSen: number;
+  discountSen?: number;
   commissionSen?: number | null;
   sellerNetSen: number;
   completedAt: string | null;
@@ -92,6 +93,8 @@ export interface AdminDisputeItemView extends SellerDisputeItemView {
   sellerName: string;
   adminNotes: string | null;
   orderType: string;
+  discountSen: number;
+  commissionSen: number | null;
 }
 
 export type AdminDisputeResolution = Pick<AdminDisputeItemView,
@@ -401,7 +404,7 @@ export async function getAdminDisputesData(
     service
       .from("orders")
       .select(
-        "id,order_code,buyer_id,seller_id,status,subtotal_sen,seller_net_sen,completed_at,protection_expires_at,dispute_settled_at,completed_method,collection_area_name"
+        "id,order_code,buyer_id,seller_id,status,subtotal_sen,discount_sen,commission_sen,seller_net_sen,completed_at,protection_expires_at,dispute_settled_at,completed_method,collection_area_name"
       )
       .in("id", orderIds),
     service
@@ -419,6 +422,8 @@ export async function getAdminDisputesData(
     seller_id: string;
     status: string;
     subtotal_sen: number;
+    discount_sen?: number | null;
+    commission_sen?: number | null;
     seller_net_sen: number;
     completed_at: string | null;
     protection_expires_at: string | null;
@@ -505,6 +510,8 @@ export async function getAdminDisputesData(
         sellerName: nameMap.get(ord.seller_id) ?? "UMSKAL Seller",
         orderType: typesByOrder.get(ord.id) ?? "Physical Product",
         subtotalSen: Number(ord.subtotal_sen ?? 0),
+        discountSen: Number(ord.discount_sen ?? 0),
+        commissionSen: typeof ord.commission_sen === "number" ? ord.commission_sen : null,
         sellerNetSen: Number(ord.seller_net_sen ?? 0),
         completedAt: ord.completed_at ?? null,
         protectionExpiresAt: ord.protection_expires_at ?? null,

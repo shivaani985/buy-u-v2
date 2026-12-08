@@ -1,10 +1,8 @@
+import { SkeletonRegion } from "@/components/loading/Skeleton";
+
 export default function Loading() {
   return (
-    <div
-      role="status"
-      aria-label="Loading seller analytics"
-      className="space-y-4 animate-pulse"
-    >
+    <SkeletonRegion label="seller analytics" className="space-y-4 motion-safe:animate-pulse">
       {/* Reporting Controls Skeleton */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-2">
@@ -52,6 +50,6 @@ export default function Loading() {
 
       {/* Listing Performance Table Skeleton */}
       <div className="h-[320px] rounded-[18px] border border-[#ECEAF2] bg-white p-5" />
-    </div>
+    </SkeletonRegion>
   );
 }

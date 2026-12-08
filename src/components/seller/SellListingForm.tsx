@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { AiListingDescriptionAssistant } from "@/components/ai/AiListingDescriptionAssistant";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -669,12 +670,27 @@ export function SellListingForm({
               )}
 
               <div className="sm:col-span-2">
-                <label
-                  htmlFor="description"
-                  className="block text-[13.5px] font-semibold text-[#14121A]"
-                >
-                  Description <span className="text-[#B42318]">*</span>
-                </label>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label
+                    htmlFor="description"
+                    className="block text-[13.5px] font-semibold text-[#14121A]"
+                  >
+                    Description <span className="text-[#B42318]">*</span>
+                  </label>
+                </div>
+                <div className="mt-1.5">
+                  <AiListingDescriptionAssistant
+                    listingType={listingType}
+                    getContext={() => ({
+                      title,
+                      categoryName: categories.find((c) => c.id === categoryId)?.name,
+                      condition: listingType === "preloved" ? condition : undefined,
+                      existingDescription: description,
+                      foodMode: listingType === "food" ? (foodMode === "pre_order" ? "Pre-order food" : "Ready-stock packaged food") : undefined,
+                    })}
+                    onUseDescription={(text) => setDescription(text)}
+                  />
+                </div>
                 <textarea
                   id="description"
                   name="description"

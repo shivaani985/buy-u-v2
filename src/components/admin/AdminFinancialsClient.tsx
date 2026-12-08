@@ -560,18 +560,30 @@ export function AdminFinancialsClient({
                     </span>
                   </div>
 
-                  <div className="mt-2.5 grid grid-cols-2 gap-2 rounded-xl bg-[#FAF9FC] p-3 sm:grid-cols-3">
+                  <div className="mt-2.5 grid grid-cols-2 gap-2 rounded-xl bg-[#FAF9FC] p-3 sm:grid-cols-5">
                     <div>
-                      <p className="text-[10.5px] text-[#6B6779]">Refund</p>
-                      <p className="font-extrabold text-[#14121A]">
+                      <p className="text-[10.5px] text-[#6B6779]">Gross Refund</p>
+                      <p className="tabular-price font-extrabold text-[#14121A]">
                         {formatCurrencySen(r.refundAmountSen)}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[10.5px] text-[#6B6779]">Buyer Cash Refund</p>
+                      <p className="tabular-price font-bold text-[#14121A]">
+                        {formatCurrencySen(r.buyerRefundSen)}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[10.5px] text-[#6B6779]">Subsidy Recovery</p>
+                      <p className={`tabular-price font-bold ${r.subsidyRecoverySen > 0 ? "text-[#008386]" : "text-[#6B6779]"}`}>
+                        {formatCurrencySen(r.subsidyRecoverySen)}
                       </p>
                     </div>
                     <div>
                       <p className="text-[10.5px] text-[#6B6779]">
                         Commission Reversal
                       </p>
-                      <p className="font-bold text-[#4E2A84]">
+                      <p className="tabular-price font-bold text-[#4E2A84]">
                         {formatCurrencySen(r.commissionReversalSen)}
                       </p>
                     </div>
@@ -579,7 +591,7 @@ export function AdminFinancialsClient({
                       <p className="text-[10.5px] text-[#6B6779]">
                         Seller Deduction
                       </p>
-                      <p className="font-bold text-[#B42318]">
+                      <p className="tabular-price font-bold text-[#B42318]">
                         {formatCurrencySen(r.sellerDeductionSen)}
                       </p>
                     </div>
@@ -629,7 +641,7 @@ export function AdminFinancialsClient({
                           onClick={() =>
                             setPendingAction({
                               title: `Execute Simulated Refund (${r.refundCode})`,
-                              description: `Execute simulated ${r.refundType.replace("_", " ")} of ${formatCurrencySen(r.refundAmountSen)} for order #${r.orderCode}. Commission reversal (${formatCurrencySen(r.commissionReversalSen)}) and seller deduction (${formatCurrencySen(r.sellerDeductionSen)}) will be posted upon completion.`,
+                              description: `Execute simulated ${r.refundType.replace("_", " ")} of ${formatCurrencySen(r.refundAmountSen)} gross (${formatCurrencySen(r.buyerRefundSen)} buyer cash${r.subsidyRecoverySen > 0 ? ` + ${formatCurrencySen(r.subsidyRecoverySen)} subsidy recovery` : ""}) for order #${r.orderCode}. Commission reversal (${formatCurrencySen(r.commissionReversalSen)}) and seller deduction (${formatCurrencySen(r.sellerDeductionSen)}) will be posted upon completion.`,
                               confirmLabel: "Execute Simulated Refund",
                               tone: "primary",
                               run: async () => {

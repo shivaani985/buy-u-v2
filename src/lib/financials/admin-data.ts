@@ -22,6 +22,8 @@ export interface AdminRefundRow {
   orderCode: string;
   refundType: string;
   refundAmountSen: number;
+  buyerRefundSen: number;
+  subsidyRecoverySen: number;
   commissionReversalSen: number;
   sellerDeductionSen: number;
   status: string;
@@ -90,7 +92,7 @@ export async function getAdminFinancialsData(
       service
         .from("checkout_sessions")
         .select(
-          "id,checkout_code,combined_subtotal_sen,fpx_fee_sen,total_paid_sen,status,payment_status,transaction_ref,paid_at,created_at"
+          "id,checkout_code,combined_subtotal_sen,discount_sen,fpx_fee_sen,total_paid_sen,status,payment_status,transaction_ref,paid_at,created_at"
         )
         .order("created_at", { ascending: false })
         .order("id", { ascending: false })
@@ -127,6 +129,8 @@ export async function getAdminFinancialsData(
       order_id: string;
       refund_type: string;
       refund_amount_sen: number;
+      buyer_refund_sen?: number | null;
+      subsidy_recovery_sen?: number | null;
       commission_reversal_sen: number;
       seller_deduction_sen: number;
       status: string;
@@ -138,7 +142,7 @@ export async function getAdminFinancialsData(
       service
         .from("order_refunds")
         .select(
-          "id,refund_code,dispute_id,order_id,refund_type,refund_amount_sen,commission_reversal_sen,seller_deduction_sen,status,refund_ref,failure_reason,created_at,completed_at"
+          "id,refund_code,dispute_id,order_id,refund_type,refund_amount_sen,buyer_refund_sen,subsidy_recovery_sen,commission_reversal_sen,seller_deduction_sen,status,refund_ref,failure_reason,created_at,completed_at"
         )
         .order("created_at", { ascending: false })
         .order("id", { ascending: false })
@@ -289,22 +293,31 @@ export async function getAdminFinancialsData(
 
   payments.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
 
-  const refunds: AdminRefundRow[] = rawRefunds.map((r) => ({
-    id: r.id,
-    refundCode: r.refund_code,
-    disputeId: r.dispute_id,
-    orderId: r.order_id,
-    orderCode: orderMap.get(r.order_id)?.order_code ?? r.order_id.slice(0, 8),
-    refundType: r.refund_type,
-    refundAmountSen: r.refund_amount_sen,
-    commissionReversalSen: r.commission_reversal_sen,
-    sellerDeductionSen: r.seller_deduction_sen,
-    status: r.status,
-    refundRef: r.refund_ref,
-    failureReason: r.failure_reason,
-    createdAt: r.created_at,
-    completedAt: r.completed_at,
-  }));
+  const refunds: AdminRefundRow[] = rawRefunds.map((r) => {
+    const subsidyRecoverySen = Math.max(0, Math.round(r.subsidy_recovery_sen ?? 0));
+    const buyerRefundSen =
+      typeof r.buyer_refund_sen === "number"
+        ? r.buyer_refund_sen
+        : Math.max(0, r.refund_amount_sen - subsidyRecoverySen);
+    return {
+      id: r.id,
+      refundCode: r.refund_code,
+      disputeId: r.dispute_id,
+      orderId: r.order_id,
+      orderCode: orderMap.get(r.order_id)?.order_code ?? r.order_id.slice(0, 8),
+      refundType: r.refund_type,
+      refundAmountSen: r.refund_amount_sen,
+      buyerRefundSen,
+      subsidyRecoverySen,
+      commissionReversalSen: r.commission_reversal_sen,
+      sellerDeductionSen: r.seller_deduction_sen,
+      status: r.status,
+      refundRef: r.refund_ref,
+      failureReason: r.failure_reason,
+      createdAt: r.created_at,
+      completedAt: r.completed_at,
+    };
+  });
 
   const withdrawals: AdminWithdrawalRow[] = rawPayouts.map((w) => ({
     id: w.id,

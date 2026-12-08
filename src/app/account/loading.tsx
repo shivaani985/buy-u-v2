@@ -1,7 +1,9 @@
+import { SkeletonRegion } from "@/components/loading/Skeleton";
+
 export default function AccountLoading() {
   return (
-    <div className="min-h-[calc(100vh-4rem)] bg-[#F7F7F9]">
-      <div className="mx-auto w-full max-w-[1060px] animate-pulse px-4 py-8 sm:px-6 lg:px-10">
+    <SkeletonRegion label="account settings" className="min-h-[calc(100vh-4rem)] bg-[#F7F7F9]">
+      <div className="mx-auto w-full max-w-[1060px] motion-safe:animate-pulse px-4 py-8 sm:px-6 lg:px-10">
         <div className="mb-6 space-y-2">
           <div className="h-3 w-24 rounded bg-[#E6E3EE]" />
           <div className="h-8 w-44 rounded-lg bg-[#E6E3EE]" />
@@ -28,6 +30,6 @@ export default function AccountLoading() {
           </div>
         </div>
       </div>
-    </div>
+    </SkeletonRegion>
   );
 }

@@ -5,9 +5,16 @@ import { evaluateSellerEligibility } from "@/lib/seller/validation";
 import { createSupabaseServerClient, getSessionSummary } from "@/lib/supabase/server";
 import { getServerServiceClient } from "@/lib/supabase/service";
 import { evaluateBuyerEligibility, isValidUuid } from "@/lib/buyer/validation";
-import { validateNoticeboardPost, type FreeNoticeInput } from "@/lib/marketplace/free-noticeboard";
+import {
+  executeNotifyFreeNoticeEmpty,
+  takeFreeEmptyRateLimitSlot,
+  validateNoticeboardPost,
+  type FreeNoticeInput,
+  type NotifyFreeNoticeEmptyResult,
+} from "@/lib/marketplace/free-noticeboard";
 
 const THREE_DAYS_MS = 3 * 24 * 60 * 60 * 1000;
+const notifyEmptyUsageLog = new Map<string, number[]>();
 
 export async function writeFreePostAction(input: {
   id: string; action: "publish" | "edit"; post: FreeNoticeInput;
@@ -145,4 +152,35 @@ export async function writeFreePostAction(input: {
   revalidatePath("/marketplace");
   const message = { publish: "Free item published.", edit: "Post updated.", remove: "Post removed.", renew: "Post renewed for 3 days." };
   return { ok: true, message: message[input.action] };
+}
+
+export async function notifyFreeNoticeEmptyAction(input: {
+  id: string;
+  acknowledged: boolean;
+}): Promise<NotifyFreeNoticeEmptyResult> {
+  const service = getServerServiceClient();
+  if (!service) {
+    return { ok: false, alreadyNotified: false, message: "Notifications are temporarily unavailable." };
+  }
+
+  return executeNotifyFreeNoticeEmpty(input, {
+    getSession: getSessionSummary,
+    evaluateEligibility: evaluateBuyerEligibility,
+    checkRateLimit: (userId, nowMs) => takeFreeEmptyRateLimitSlot(notifyEmptyUsageLog, userId, nowMs),
+    fetchNotice: async (postId) => {
+      const { data } = await service
+        .from("free_notices")
+        .select("id,contributor_id,title,status,expires_at,pickup_location")
+        .eq("id", postId)
+        .maybeSingle();
+      return data ?? null;
+    },
+    insertNotification: async (row) => {
+      const { error } = await service.from("notifications").insert(row);
+      return error ? { code: error.code, message: error.message } : null;
+    },
+    revalidate: () => {
+      revalidatePath("/free-items");
+    },
+  });
 }

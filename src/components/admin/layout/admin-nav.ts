@@ -41,6 +41,7 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
       { href: "/admin/listings", label: "Listings", icon: "Package" },
       { href: "/admin/free-items", label: "Free Items", icon: "Gift" },
       { href: "/admin/reviews", label: "Reviews", icon: "Star" },
+      { href: "/admin/rewards", label: "Rewards", icon: "Gift" },
     ],
   },
   {

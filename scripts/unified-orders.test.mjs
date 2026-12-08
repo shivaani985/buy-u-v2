@@ -87,8 +87,8 @@ test("unpaid order cancellation eligibility covers To Pay only and SQL verifier 
     isUnpaidOrderCancellable({ status: "pending_payment", paymentDeadline: activeDeadline }, now),
     true
   );
+  assert.equal(isUnpaidOrderCancellable({ status: "pending_payment", paymentDeadline: "2026-11-27T02:00:00Z" }, now), true);
   for (const blockedCase of [
-    { status: "pending_payment", paymentDeadline: "2026-11-27T02:00:00Z" },
     { status: "pending_payment", paymentDeadline: activeDeadline, paidAt: "2026-11-27T01:59:00Z" },
     { status: "pending_payment", paymentDeadline: activeDeadline, paymentStatus: "late_payment_review" },
     { status: "pending_payment", paymentDeadline: activeDeadline, hasFinancialIssue: true },

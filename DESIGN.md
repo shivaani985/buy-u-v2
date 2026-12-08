@@ -259,6 +259,12 @@ Integrate into the existing Tailwind v4 `globals.css` and font setup; inspect th
 
 Do not replace an existing component library solely to achieve the style. Reuse existing shared components and centralize variants; create new primitives only where justified. Never simulate working controls with decorative static UI in the implementation.
 
+### Skeleton loading
+
+Use `SkeletonRegion` and `Bone` from `src/components/loading` with the existing card, grid and dashboard geometry. Placeholders use `--bu-muted` with restrained `--bu-purple-soft` accents. A soft opacity pulse runs only when reduced motion is off. Keep placeholders unfocusable and hidden from assistive technology, with one loading announcement per boundary.
+
+Use segment loading files for asynchronous pages and section-level Suspense for homepage catalogue content. The shared headers, authorised sidebars and homepage artwork stay available as soon as their existing data permits. Reuse the loaded layout’s breakpoints and keep existing content available during incremental actions. Successful, empty, error and access states replace the fallback through their existing flows. Financial placeholders contain shapes only.
+
 ## 6. Public navigation and layout
 
 ### 6.1 Global navigation
@@ -279,6 +285,8 @@ Follow R02, not the old Bori layout and not a copy of the marketplace catalogue.
 6. Optional additional existing content only if relevant and supported by actual data; avoid generic newsletter forms, discount carousels, fake testimonials or repeated identical hero banners.
 
 On mobile, stack hero text and artwork; shorten decorative art, scroll shortcuts horizontally within their own container, render compact two-column listing cards, then stack discovery/community panels. Keep the page useful with few listings and with empty sections.
+
+Keep the Campus Services and Free Items promotion cards below Latest on Campus and above recommendations for both student and staff accounts. Use matching 22px corners and equal-height cards, side by side from 768px and stacked below. The approved text-free illustrations are `public/images/home/campus-services.webp` (lavender) and `public/images/home/free-items.webp` (mint-teal), both 1600 × 600. Keep each illustration contained and right-aligned with its left edge softly blended into the card. Use real headings, descriptions and accessible links, with a white icon tile and solid purple or dark-teal CTA pill.
 
 ### 6.3 Marketplace — full catalogue
 
@@ -304,7 +312,15 @@ Applies to the signed-out landing page only. Start the hero at the top of the vi
 
 Use the approved sunset campus artwork with landscape and portrait compositions and subject-safe tablet crops. Fill the hero with `object-fit: cover`. Keep the mascot’s face, ears and phone clear of the copy. Place the copy on the left for landscape and above the mascot for portrait. Use a restrained warm overlay where the artwork needs more contrast.
 
-Use Instrument Serif for the headline and its italic purple accent. Retain Geist for the navigation, tracked eyebrow, description and controls. Keep the official logo and existing links. Use a bottom-centred scroll link to Our Story, respect safe areas and reduced motion, and leave the artwork still. Serve only the matching hero image at high priority with AVIF and WebP alternatives.
+Use Geist Sans throughout, with a bold neutral headline and a smaller, bold purple supporting headline. Keep the tracked eyebrow, official logo and existing links. Use a bottom-centred scroll link to Our Story, respect safe areas and reduced motion, and leave the artwork still. Serve only the matching hero image at high priority with AVIF and WebP alternatives.
+
+### 6.6 Public landing — refined mid-page sections
+
+Applies to the four mid-page sections on the signed-out landing page (`More Than a Marketplace`, `A Glimpse Inside Buy-U`, `Campus Handover Only`, and `Transparent Platform Fees`) while leaving the hero, navigation, Our Story, How Buy-U Works steps, FAQ, footer, and section ordering unchanged:
+
+- **More Than a Marketplace (`benefits`)**: Soft ivory surface (`#FCFBF8`) with `1px solid #E2E0EB`, `24px` outer radius, restrained CSS radial pastel washes (`#EEF6FB` / `#F3EEFB`, `pointer-events: none; z-index: -1`), aligned 25/75 desktop grid (`min-width: 1200px`), frost-lilac pill eyebrow (`#F3EEFB`), brand-purple emphasis on `"by students."`, and four equal-height white feature cards (`18px` radius, `44px × 44px` pastel icon tiles).
+- **A Glimpse Inside Buy-U (`discover`)**: Near-white frost-lilac surface (`#FAF8FD`) with `1px solid #E6E0F2`, `24px` outer radius, restrained CSS radial pastel washes, aligned 25/75 desktop grid (`min-width: 1200px`), brand-purple emphasis on `"closer than you"`, and four white marketplace preview cards (`18px` radius, `4:3` contained real listing image, category pill, 2-line title, tabular RM price). Skeleton fallback matches the category-pill + 4:3 card geometry.
+- **Campus Handover Only & Transparent Platform Fees (`platformInfo`)**: Side-by-side white cards (`#FFFFFF`, `1px solid #E2E0EB`, `24px` radius, `11:13` desktop split, stacked below `960px`) with subtle CSS pastel corner curves (`#F3EEFB` top-right / `#EAF7F4` bottom-right for handover; `#F3EEFB` / `#FCF7EE` for fees). `Campus handover only.` displays a `#EEF6FB` `MapPin` icon tile, `"Collect physical purchases directly on campus."`, a compact `#F6F3FC` `Safe pickup tips` panel (`ShieldCheck` + 3 tips with `MapPin`, `Package`, `Lock` in `#ECE5FA` icon tiles), divider, and `CheckCircle2` `"No shipping or courier delivery."` row. `Transparent platform fees` displays a `#F3EEFB` `CreditCard` icon tile, two equal fee tiles (`Buyers` `RM1` `"Per FPX checkout"` in `#F3EEFB`; `Sellers` `2%` `"On applicable sales"` in `#EEF6FB`; stacked below `421px`), divider, and `Info` `"ToyyibPay sandbox for testing."` disclosure.
 
 ## 7. Remaining public and member screens
 
@@ -315,12 +331,12 @@ These are design contracts for implementation, not approved independent visual m
 | Listing detail | Desktop gallery + purchase panel; title, price, type, condition, stock/variants, collection or service mode, seller trust, description, reviews. Clear primary action and secondary message/offer actions. Mobile gallery above content, accessible purchase controls; do not obscure terms. |
 | Food detail | Distinguish packaged/ready food and pre-order; show actual cutoff, collection date/window, stock and required notices. No purchase past cutoff or when unavailable. |
 | Service detail | Prominent scope, price, mode, requirements, fulfilment process and supported purchase/request flow. No product-style stock or pickup PIN when inapplicable. |
-| Free Items | Community noticeboard, separate from paid catalogue. Show actual location, status, expiry and contribution actions according to current rules. Do not introduce a paid cart or unapproved claims workflow. |
+| Free Items | Rounded `rounded-3xl` hero banner seated cleanly below the floating navbar inside `max-w-[1320px]` (`lg:min-h-[380px]`) over dark purple-to-indigo artwork (`public/images/free-items/hero-free-items.webp`, yellow and purple decorative waves, donation box on left, original Buy-U mascot on right, `object-cover object-center`, mobile-only radial readability wash) with live HTML content (`UMSKAL CAMPUS SHARING`, `Campus Free Items`, `"Share what you have. Take what you need."`, `max-w-[520px]` pill search, and icon-paired supporting items). In `Browse Free Items`, display a pale-yellow availability disclaimer (`#FFFBEA` background, `#F5D66B` border, purple `Megaphone` icon in soft yellow circle, vertical divider, bold first two sentences) inside the left listing column above the grid. Community noticeboard below, separate from paid catalogue. Show actual location, status, expiry and contribution actions according to current rules. Do not introduce a paid cart or unapproved claims workflow. Availability notification — enables eligible university members to notify the donor when no donated items remain, while retaining donor control over post availability. |
 | Public storefront | Seller identity, real logo/banner, description, business/pickup information, rating, availability and reusable listing grid; no private student or payout details. |
-| Cart | Group by existing seller and fulfilment rules, item thumbnails, selected options, quantities, price and availability; preserve partial selection and validation; clear summary and checkout action. |
+| Cart | Group by existing seller and fulfilment rules, item thumbnails, selected options, quantities, price and availability; preserve partial selection and validation; clear summary and checkout action. When the cart contains at least one physical item (pre-loved, student business, Packaged Food, Pre-order Food), display the informational `Campus handover only` notice (`#FFFBEA` background, `#F5D66B` border, `#FDE68A` badge with `#4E2A84` `MapPin`, vertical divider) directly above `Select all available` in the left column; hide for service-only or empty carts. |
 | Checkout | Focused two-column order summary and details on desktop; mobile single column. Show actual subtotal, FPX fee and total, collection schedules and payment state. Preserve unified/multi-seller checkout logic. No fake shipping or discounts. |
 | Payment result | Clear verified success, pending, failure or expiry states; link to order history, no success claim based only on redirect. Sandbox messaging where required. |
-| My Orders | Clean filters/status groups, compact desktop list and mobile cards. Detail retains item snapshots, order timeline, pickup PIN or service confirmation when eligible, dispute/refund history and support actions. |
+| My Orders | Clean filters/status groups, compact desktop list and mobile cards. Detail retains item snapshots, order timeline, pickup PIN or service confirmation when eligible, dispute/refund history and support actions. For paid/handed-over buyer physical-item orders (not completed, cancelled, disputed/blocked, fully refunded, or service-only), display the informational `Before confirming collection` lavender reminder (`#F0EDF7`, purple `ShieldCheck` + `Check` list + divider + support note) before PIN reveal or receipt confirmation. |
 | Favourites | Reusable listing grid with truthful unavailable states and remove action; empty state links to Marketplace. |
 | Messaging / offers | Desktop conversation list + message panel, mobile single-pane navigation, clear context attachment and message state; preserve existing bargaining constraints and privacy. |
 | Notifications | Group readable events by time, unread indicators and real deep links; preserve read-state and access restrictions. |
@@ -390,6 +406,8 @@ Group the sidebar according to actual existing modules, for example: Overview; M
 | Area | Design contract |
 |---|---|
 | Overview | Platform-level metrics, actual date scope and operational queues. Prioritize tasks needing admin action; no fabricated live graphs. |
+| Rewards | Refined R-UI02 & R-UI03 workspace: `Rewards` header with `"Manage reward points and coupon campaigns."` subtitle and `Create campaign` CTA; compact read-only horizontal `System status` row (`Points earning`, `Coupon issuance`, `Discounted checkout` `On`/`Off`); 4 overview KPI cards (`Coupons issued`, `Outstanding commitment`, `Actual coupon cost`, `Uncommitted budget`) in 4-column desktop / 2-column mobile grid; and 2 presentation tabs (`Campaigns` default, `Operations`). `Campaigns` renders each campaign as a separated compact card (`CampaignCard`) with icon badge, status pill, coupon type, `Edit campaign` CTA for non-ended statuses, prominent Buy-U purple discount (`RMX.XX OFF`) + min-spend/per-account/points line, 2 side-by-side metric tiles (`Coupons issued` purple bar, `Remaining budget` teal bar), MYT schedule, visible `Outstanding commitment` whenever `> RM0.00`, and an independent collapsed-by-default `"View details"` / `"Hide details"` drawer (`Available`, `Reserved`, `Used`, `Expired`, conditional `Revoked`, `Discount funded`, `Recovered from refunds`, `Actual coupon cost`). `Operations` houses `Financial details` (`Discount funded`, `Recovered from refunds`, `Actual coupon cost`), `Points correction`, `Exceptional replacement coupon`, and conditional `Late-payment coupon reviews` (`"No pending late-payment reviews"` when 0, or amber warning banner + review list when pending). Central `/admin/audit-logs` covers all `admin_audit_logs` Rewards entries. Coupon Editor and user-facing `/rewards` remain unchanged. |
+| Student Entrepreneurship | Displays 4 top KPI cards (`Student Business Net Sales`, `Active Business Sellers`, `Active Service Providers`, `Repeat Buyers`) followed by two balanced 50/50 rows where each analytical card answers one question: **Campus Marketplace Activity** (2×2 Bento grid — `Student Business` `#F3EEFB`, `Pre-loved Resale` `#F0F8F7`, `Student Services` `#EEF6FB`, and non-commercial `Free Items` `#F7F5F0` — with overlap note `"Participation categories may include the same student."` and no misleading progress bars or repeated net sales), **Student Business Sales Progress** (SVG donut `#4E2A84` First-time successful sellers, `#589FA5` Returning successful sellers, `#D8D3E1` No completed sales, centre `Business sellers` count, aligned percentage/count legend, hover/focus tooltips, and zero-data empty state), **Student Business Earnings** (`Total Net Sales` `#F3EEFB` before platform commission, side-by-side `Seller Earnings` `#F7F4FB` before withdrawals & `Platform Commission` `#F0F8F7` at 2% applicable rate, dynamic proportional distribution bar, and `Average Earnings per Active Seller`), and **Entrepreneurship by Faculty** (unchanged faculty table). `EntrepreneurshipLoading` skeleton mirrors the 2×2 Bento, doughnut, earnings summary/tiles, and faculty table geometry. |
 | Member management | Searchable compact table, role and restriction states, detail and explicit confirmation for sensitive changes. |
 | Listing moderation and taxonomy | Actual listing state, reason, category controls and audit history; avoid destructive bulk operations without existing safeguards. |
 | Reports | Queue with type, priority, status, submitted time, evidence and assignment where supported; details reveal only authorized data. |
@@ -521,3 +539,32 @@ For each phase:
 | Deployment | Local phased implementation and owner acceptance before explicit rollout |
 
 **Design lock:** The approved marketplace and homepage are the visual anchor for future work. Every subsequent screen should look like a member of the same product family, not a separate template. The UI must be beautiful because it is coherent and useful, not because it adds more decoration.
+
+---
+
+## 16. Yubi — Buy-U AI Assistant Mascot & Chatbot System
+
+**Approved Identity**
+- **Name**: **Yubi** *(pronounced Yoo-bee)* — Campus marketplace companion.
+- **Subtitle**: `Buy-U AI Assistant` | **Tagline**: *Here for U.*
+- **Asset**: Single approved flat 2D circular mascot stored at `public/images/yubi/yubi-avatar.jpg` (used unmodified across all three placements; never replaces the Buy-U platform logo).
+
+**Placements & Dimensions**
+1. **Floating Launcher**: Compact circular button (`56 × 56px` on desktop, `52 × 52px` on mobile), `fixed bottom-5 right-5 z-40`, subtle `#4E2A84/25` border and shadow, `aria-label="Ask Yubi"` and tooltip `Ask Yubi`. No permanent text label, no looping/bouncing animations, hidden while panel is open, and excluded on auth, admin, checkout, payment return, and messaging routes.
+2. **Chatbot Panel**: Floating bottom-right panel (`w-[min(calc(100vw-1.5rem),356px)]`, `h-[min(calc(100dvh-1.5rem),500px)]`), rounded `16px` (`rounded-2xl`), solid `#4E2A84` header (`44 × 44px` circular Yubi avatar, `Yubi` title, `Buy-U AI Assistant` subtitle, Reset/Minimise/Close Lucide icons — no fake "Online" status), white scrollable conversation area, no backdrop dimming or layout shift.
+3. **Message Bubbles & Sender Identification**:
+   - **Yubi (Assistant)**: Left-aligned, `32 × 32px` circular Yubi avatar, `Yubi` sender label, soft lavender bubble (`#EFEAF8`) with `#1D1D1F` `14px` body text and safe Markdown rendering (bold, lists, short paragraphs, verified internal links only; zero raw Markdown or HTML).
+   - **You (User)**: Right-aligned, `You` sender label, white bubble with `#E5E5EA` border and `#1D1D1F` `14px` text, paired with a compact `28 × 28px` circular user icon badge (`#F3EEF9` / `#4E2A84`).
+   - **Welcome & Suggestions**: Welcome message (`"Hi! I'm **Yubi**, your campus marketplace companion. How can I help you today?"`) plus at most 3 compact role-adapted suggested question pills (students: *How do I sell?*, *About BU Points*, *Payments & refunds*; staff: *How do I buy?*, *About BU Points*, *Payments & refunds*), hidden once conversation starts.
+   - **Composer & Footer**: Rounded pill input (`Ask Yubi about Buy-U...`) + `40 × 40px` circular `#4E2A84` send button, Enter-to-send, Escape-to-minimise with focus restoration, and compact privacy/AI disclaimer footer.
+- **Responsive Behaviour**: Tested at `1440px`, `1280px`, `390px`, and `360px` with `100dvh` height constraint for mobile keyboards and `break-words [overflow-wrap:anywhere]` to prevent horizontal overflow.
+
+---
+
+## 17. AI Feature Scope (Two Official Features)
+
+Buy-U retains two official AI capabilities:
+1. **AI Listing Description Assistant** (`src/components/ai/AiListingDescriptionAssistant.tsx`) in listing creation/edit forms.
+2. **Yubi — Buy-U AI Assistant** (`src/components/ai/BuyUAssistantWidget.tsx`, Section 16).
+
+*Note (5 Dec 2026)*: **AI Business Insights** was removed from the current FYP scope; `/seller/analytics` retains all deterministic Seller Analytics KPIs, charts, product performance tables, and CSV exports without an AI insights card.

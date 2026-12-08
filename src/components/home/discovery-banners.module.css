@@ -1,0 +1,56 @@
+.grid {
+  display: grid;
+  grid-auto-rows: 1fr;
+  gap: 1rem;
+}
+
+.card {
+  min-height: 204px;
+  border-radius: 22px;
+  border-color: var(--discovery-border, var(--bu-border));
+  background-color: var(--discovery-background, var(--bu-card));
+}
+
+.services {
+  --discovery-background: #f2ecfa;
+  --discovery-border: #e4dcf2;
+  --discovery-action: var(--bu-purple);
+  --discovery-hover: var(--bu-purple-dark);
+}
+
+.freeItems {
+  --discovery-background: #e8f7f5;
+  --discovery-border: #cbece7;
+  --discovery-action: var(--bu-teal-dark);
+  --discovery-hover: #006b6e;
+}
+
+.artwork {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  width: 86%;
+  height: auto;
+  max-height: 100%;
+  translate: 0 -50%;
+  object-fit: contain;
+  object-position: right center;
+  transform-origin: right center;
+  pointer-events: none;
+  mask-image: linear-gradient(to right, transparent, black 54%),
+    linear-gradient(to bottom, transparent, black 10% 90%, transparent);
+  mask-composite: intersect;
+}
+
+.icon { color: var(--discovery-action); }
+.action { background-color: var(--discovery-action); }
+.card:hover .action { background-color: var(--discovery-hover); }
+
+@media (min-width: 768px) {
+  .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (min-width: 1024px) {
+  .card { min-height: 188px; }
+  .artwork { width: min(86%, 496px); }
+}

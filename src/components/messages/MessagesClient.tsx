@@ -1374,7 +1374,7 @@ export function MessagesClient({
                               void runOfferAction(id, cancelOfferAction)
                             }
                             onCounter={handleCounterOffer}
-                            onPay={async (id) => {
+                            onPay={async (id, voucherId) => {
                               setBusyOfferIds((prev) => ({
                                 ...prev,
                                 [id]: true,
@@ -1386,7 +1386,7 @@ export function MessagesClient({
                               });
                               try {
                                 const res =
-                                  await startOfferToyyibPayCheckoutAction(id);
+                                  await startOfferToyyibPayCheckoutAction(id, voucherId);
                                 if (!res.ok || !res.billUrl) {
                                   setOfferRowErrors((prev) => ({
                                     ...prev,

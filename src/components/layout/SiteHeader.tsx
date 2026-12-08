@@ -7,6 +7,7 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   Bell,
   ChevronDown,
+  Gift,
   Heart,
   LogOut,
   Menu,
@@ -253,6 +254,7 @@ export function SiteHeader({
   const role = (session.profile?.university_role ?? "").toLowerCase();
   const status = (session.profile?.status ?? "").toLowerCase();
   const isStaff = session.isAuthenticated && role === "staff";
+  const canViewRewards = session.isActiveMember && (role === "student" || role === "staff");
   const isEligibleStudent =
     session.isAuthenticated &&
     session.isEmailVerified &&
@@ -623,6 +625,18 @@ export function SiteHeader({
                       <span>My Profile &amp; Overview</span>
                     </Link>
 
+                    {canViewRewards && (
+                      <Link
+                        href="/rewards"
+                        role="menuitem"
+                        onClick={() => setAccountMenuOpen(false)}
+                        className="flex min-h-11 items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm font-medium text-[#14121A] transition-colors hover:bg-[#F5F3FA] hover:text-[#4E2A84]"
+                      >
+                        <Gift className="h-4 w-4 text-brand-purple" aria-hidden="true" />
+                        <span>My Rewards</span>
+                      </Link>
+                    )}
+
                     {isEligibleStudent ? (
                       <Link
                         href="/seller"
@@ -895,6 +909,12 @@ export function SiteHeader({
                   >
                     Account ({displayName})
                   </Link>
+                  {canViewRewards && (
+                    <Link href="/rewards" onClick={() => setMobileOpen(false)}
+                      className="flex min-h-11 items-center gap-2 rounded-xl border border-border-crisp bg-white px-3 py-2 text-sm font-semibold text-brand-purple">
+                      <Gift size={16} aria-hidden="true" /> My Rewards
+                    </Link>
+                  )}
                   <form action={signOutAction}>
                     <button
                       type="submit"

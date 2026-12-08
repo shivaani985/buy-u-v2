@@ -31,7 +31,7 @@ export function LandingPreviews({ previews }: { previews: LandingPreview[] }) {
       <section id="discover" aria-labelledby="landing-discover" className={styles.discover}>
         <div className={styles.discoverIntro}>
           <p className={styles.eyebrow}>A glimpse inside Buy-U</p>
-          <h2 id="landing-discover">Great finds are closer than you think.</h2>
+          <h2 id="landing-discover">Great finds are <span className={styles.accent}>closer than you</span> think.</h2>
           <p className={styles.discoverDescription}>Discover what your campus community is creating, selling and sharing.</p>
           <button type="button" className={styles.primary} aria-haspopup="dialog" onClick={(event) => open(event.currentTarget)}>
             Unlock the Marketplace <ArrowRight size={18} aria-hidden="true" />

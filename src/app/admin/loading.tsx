@@ -1,5 +1,1 @@
-import { AdminLoadingSkeleton } from "@/components/admin/ui/AdminPrimitives";
-
-export default function AdminLoading() {
-  return <AdminLoadingSkeleton />;
-}
+export { AdminDashboardLoading as default } from "@/components/loading/workspace";
