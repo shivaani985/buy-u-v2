@@ -1,4 +1,5 @@
 import type { SellListingKind } from "./validation";
+import { LISTING_TITLE_ERROR, normalizeListingTitle } from "./listing-title.ts";
 
 function parseRmPriceToSen(
   raw: string | number
@@ -403,16 +404,16 @@ export function validateListingEditInput(input: ListingEditValidationInput) {
     }
   }
 
-  const title = input.title.trim();
+  const title = normalizeListingTitle(input.title);
   const description = input.description.trim();
   const categoryId = input.categoryId.trim();
   const collectionAreaId = input.collectionAreaId.trim();
   const condition = input.condition.trim();
 
-  if (title.length < 3 || title.length > 120) {
+  if (title === null) {
     return {
       ok: false as const,
-      error: "Listing title must be between 3 and 120 characters.",
+      error: LISTING_TITLE_ERROR,
     };
   }
   if (description.length < 20) {
@@ -502,6 +503,7 @@ export function mapAtomicUpdateError(
   }
 ): string {
   const lower = rawMessage.toLowerCase();
+  if (lower.includes("listings_title_check")) return LISTING_TITLE_ERROR;
   if (lower.includes("payout_account_required")) {
     return "Please set up your bank payout account in Bank Account before publishing a listing.";
   }

@@ -575,8 +575,6 @@ export function SellListingForm({
                   name="title"
                   type="text"
                   required
-                  minLength={3}
-                  maxLength={120}
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   placeholder={

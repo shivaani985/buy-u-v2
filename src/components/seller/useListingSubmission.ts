@@ -1,5 +1,6 @@
 import { useRef, useState, type FormEvent } from "react";
 import type { SellerActionState } from "@/app/seller/actions";
+import { LISTING_TITLE_ERROR, normalizeListingTitle } from "@/lib/seller/listing-title";
 
 const INITIAL_STATE: SellerActionState = { status: "idle" };
 
@@ -22,6 +23,10 @@ export function useListingSubmission(
     let keepLocked = false;
     try {
       const data = new FormData(event.currentTarget, (event.nativeEvent as SubmitEvent).submitter);
+      if (normalizeListingTitle(String(data.get("title") ?? "")) === null) {
+        setState({ status: "error", message: LISTING_TITLE_ERROR });
+        return;
+      }
       await prepare(data);
       const result = await action(state, data);
       keepLocked = lockAfterSuccess && result.status === "success";

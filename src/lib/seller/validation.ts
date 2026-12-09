@@ -1,4 +1,5 @@
 import type { AuthSessionSummary } from "../../types/marketplace.ts";
+import { LISTING_TITLE_ERROR, normalizeListingTitle } from "./listing-title.ts";
 
 export type SellerIneligibleReason =
   | "auth_required"
@@ -247,7 +248,7 @@ const VALID_KINDS = new Set<SellListingKind>([
 export function validateListingInput(
   input: CreateListingInput
 ): { ok: true; data: ValidatedListingPayload } | { ok: false; error: string } {
-  const title = input.title.trim();
+  const title = normalizeListingTitle(input.title);
   const description = input.description.trim();
   const categoryId = input.categoryId.trim();
   const collectionAreaId = input.collectionAreaId.trim();
@@ -259,10 +260,10 @@ export function validateListingInput(
     return { ok: false, error: "Select a valid listing type." };
   }
 
-  if (title.length < 3 || title.length > 120) {
+  if (title === null) {
     return {
       ok: false,
-      error: "Listing title must be between 3 and 120 characters.",
+      error: LISTING_TITLE_ERROR,
     };
   }
 
