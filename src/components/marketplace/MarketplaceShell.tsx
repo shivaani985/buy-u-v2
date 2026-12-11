@@ -18,6 +18,10 @@ import {
 } from "lucide-react";
 import { MarketplaceListingCard } from "@/components/marketplace/MarketplaceListingCard";
 import type { CollectionAreaRef } from "@/lib/catalog";
+import {
+  buildClearInStockCookieHeader,
+  buildInStockOffCookieHeader,
+} from "@/lib/marketplace/in-stock";
 import type {
   Category,
   CatalogDataSource,
@@ -231,11 +235,15 @@ export function MarketplaceShell({
   const sortRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    function restoreQuery() {
-      setQuery(new URLSearchParams(window.location.search).get("q") ?? "");
+    function restoreFromUrl() {
+      const sp = new URLSearchParams(window.location.search);
+      setQuery(sp.get("q") ?? "");
+      if (sp.has("inStock")) {
+        setInStockOnly(sp.get("inStock") !== "0");
+      }
     }
-    window.addEventListener("popstate", restoreQuery);
-    return () => window.removeEventListener("popstate", restoreQuery);
+    window.addEventListener("popstate", restoreFromUrl);
+    return () => window.removeEventListener("popstate", restoreFromUrl);
   }, []);
 
   // Close sort dropdown on outside click / Escape, and drawer on Escape
@@ -269,6 +277,13 @@ export function MarketplaceShell({
     };
   }, [mobileDrawerOpen]);
 
+  // Persist session-scoped stock-filter preference per user account (cleared on default ON or new login)
+  useEffect(() => {
+    document.cookie = inStockOnly
+      ? buildClearInStockCookieHeader()
+      : buildInStockOffCookieHeader(currentUserId);
+  }, [inStockOnly, currentUserId]);
+
   // Keep URL cleanly synchronized without triggering full-page jump
   const isFirstRender = useRef(true);
   useEffect(() => {
@@ -288,7 +303,7 @@ export function MarketplaceShell({
     if (collectionArea) params.set("area", collectionArea);
     if (minRating > 0) params.set("minRating", String(minRating));
     if (serviceMode) params.set("serviceMode", serviceMode);
-    if (inStockOnly) params.set("inStock", "1");
+    if (!inStockOnly) params.set("inStock", "0");
     if (sort !== "latest") params.set("sort", sort);
     const qs = params.toString();
     const target = qs ? `/marketplace?${qs}` : "/marketplace";
@@ -443,7 +458,7 @@ export function MarketplaceShell({
     collectionArea,
     minRating > 0 ? "rating" : "",
     serviceMode,
-    inStockOnly ? "stock" : "",
+    !inStockOnly ? "stock" : "",
   ].filter(Boolean).length;
 
   const hasAnyFilterOrQuery = Boolean(
@@ -476,7 +491,7 @@ export function MarketplaceShell({
     setCollectionArea("");
     setMinRating(0);
     setServiceMode("");
-    setInStockOnly(false);
+    setInStockOnly(true);
     setSort("latest");
   }
 

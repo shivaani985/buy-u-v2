@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import { MarketplaceShell } from "@/components/marketplace/MarketplaceShell";
 import { DataSourceBanner } from "@/components/shared/DataSourceBanner";
 import {
@@ -6,6 +7,10 @@ import {
   getCollectionAreas,
   getListings,
 } from "@/lib/catalog";
+import {
+  IN_STOCK_PREF_COOKIE,
+  resolveMarketplaceInStock,
+} from "@/lib/marketplace/in-stock";
 import {
   createSupabaseServerClient,
   getSessionSummary,
@@ -76,12 +81,15 @@ export default async function MarketplacePage({
       : 0;
   const serviceMode =
     typeof params.serviceMode === "string" ? params.serviceMode : "";
-  const inStock = params.inStock === "1";
+  const rawInStock = typeof params.inStock === "string" ? params.inStock : null;
   const rawSort = typeof params.sort === "string" ? params.sort : "latest";
   const sort: MarketplaceSort = VALID_SORTS.has(rawSort as MarketplaceSort)
     ? (rawSort as MarketplaceSort)
     : "latest";
   const useDemo = params.demo === "1";
+
+  const cookieStore = await cookies();
+  const inStockCookie = cookieStore.get(IN_STOCK_PREF_COOKIE)?.value ?? null;
 
   const sessionPromise = getSessionSummary();
   const favouritesPromise = sessionPromise.then(async (session) => {
@@ -106,6 +114,12 @@ export default async function MarketplacePage({
       }),
       favouritesPromise,
     ]);
+
+  const inStock = resolveMarketplaceInStock({
+    urlParam: rawInStock,
+    cookieValue: inStockCookie,
+    userId: session.profile?.id ?? null,
+  });
 
   return (
     <div className="min-h-screen bg-[#F7F7F9]">

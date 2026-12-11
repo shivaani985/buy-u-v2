@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import {
   sanitizeNextPath,
@@ -10,6 +10,7 @@ import {
   validateStudentRegistration,
   validateUniversityEmail,
 } from "@/lib/auth/validation";
+import { IN_STOCK_PREF_COOKIE } from "@/lib/marketplace/in-stock";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export interface AuthActionState {
@@ -89,6 +90,7 @@ export async function signInMember(
     };
   }
 
+  (await cookies()).delete(IN_STOCK_PREF_COOKIE);
   revalidatePath("/", "layout");
   redirect(nextPath);
 }
@@ -328,6 +330,7 @@ export async function signInAdmin(
     };
   }
 
+  (await cookies()).delete(IN_STOCK_PREF_COOKIE);
   revalidatePath("/", "layout");
   redirect("/admin");
 }
@@ -337,6 +340,7 @@ export async function signOutAction() {
   if (supabase) {
     await supabase.auth.signOut();
   }
+  (await cookies()).delete(IN_STOCK_PREF_COOKIE);
   revalidatePath("/", "layout");
   redirect("/");
 }
@@ -346,6 +350,7 @@ export async function signOutAdminAction() {
   if (supabase) {
     await supabase.auth.signOut();
   }
+  (await cookies()).delete(IN_STOCK_PREF_COOKIE);
   revalidatePath("/", "layout");
   redirect("/admin/login");
 }

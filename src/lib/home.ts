@@ -1,9 +1,43 @@
 import type { Listing } from "@/types/marketplace";
 
-export function uniqueHomeListings(listings: Listing[]) {
+/**
+ * Returns true when a published listing is currently available for discovery sections
+ * (Latest on Campus, More Campus Finds). Preserves services (`availableStock === null`),
+ * variants/reserved stock (`availableStock > 0`), and open food pre-orders.
+ */
+export function isListingAvailableForDiscovery(
+  item: Listing,
+  nowMs: number = Date.now()
+): boolean {
+  if (item.listingType === "service" || item.listingType === "free") {
+    return true;
+  }
+  if (item.availableStock !== null && item.availableStock <= 0) {
+    return false;
+  }
+  if (item.foodSchedule?.mode === "pre_order") {
+    if (item.foodSchedule.closedAt) return false;
+    if (item.foodSchedule.cutoff) {
+      const cutoffMs = Date.parse(item.foodSchedule.cutoff);
+      if (!Number.isFinite(cutoffMs) || cutoffMs <= nowMs) return false;
+    }
+  }
+  return true;
+}
+
+export function uniqueHomeListings(
+  listings: Listing[],
+  nowMs: number = Date.now()
+) {
   const seen = new Set<string>();
   return listings.filter((item) => {
-    if (item.listingType === "free" || seen.has(item.id)) return false;
+    if (
+      item.listingType === "free" ||
+      seen.has(item.id) ||
+      !isListingAvailableForDiscovery(item, nowMs)
+    ) {
+      return false;
+    }
     seen.add(item.id);
     return true;
   });
