@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import ts from "typescript";
 import * as validation from "../src/lib/auth/validation.ts";
+import * as inStock from "../src/lib/marketplace/in-stock.ts";
 
 const source = readFileSync(new URL("../src/app/auth/actions.ts", import.meta.url), "utf8");
 const { outputText } = ts.transpileModule(source, {
@@ -16,6 +17,7 @@ function registration(error = null) {
     "next/headers": { headers: async () => new Headers({ host: "localhost:3000" }) },
     "next/navigation": {},
     "@/lib/auth/validation": validation,
+    "@/lib/marketplace/in-stock": inStock,
     "@/lib/supabase/server": {
       createSupabaseServerClient: async () => ({
         auth: { signUp: async (request) => { calls.push(request); return { error }; } },
@@ -50,7 +52,7 @@ test("valid student signup sends canonical identity to the existing verification
     assert.deepEqual(signup.calls[0].options.data, {
       display_name: "Campus Student", faculty, matric_number: "BI23-0111",
     });
-    assert.equal(signup.calls[0].options.emailRedirectTo, "http://localhost:3000/auth/callback?next=/account");
+    assert.equal(signup.calls[0].options.emailRedirectTo, "http://localhost:3000/auth/callback?flow=signup");
   }
 });
 
@@ -79,6 +81,6 @@ test("staff signup ignores student fields and preserves the existing metadata", 
   const signup = registration();
   assert.equal((await signup.submit({ email: "staff@ums.edu.my", faculty: "", matricNumber: "" })).status, "success");
   assert.deepEqual(signup.calls[0].options.data, { display_name: "Campus Student" });
-  assert.equal(new URL(signup.calls[0].options.emailRedirectTo).searchParams.get("next"), "/account");
+  assert.equal(new URL(signup.calls[0].options.emailRedirectTo).searchParams.get("flow"), "signup");
   assert.equal(validation.studentFacultyLabel("Legacy faculty"), "Legacy faculty");
 });
