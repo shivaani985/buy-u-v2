@@ -12,20 +12,28 @@ export function SellerCta({ marketplaceHref }: { marketplaceHref?: string }) {
   const [guideOpen, setGuideOpen] = useState(false);
 
   return (
-    <section className={styles.banner} aria-labelledby="seller-cta-heading">
-      <picture className={styles.scenery}>
-        <source media="(min-width: 768px)" srcSet={`${artwork}coastal-desktop.webp`} />
-        <Image
-          src={`${artwork}coastal-mobile.avif`}
-          alt=""
-          fill
-          unoptimized
-          loading="lazy"
-          className={styles.landscape}
-        />
-      </picture>
+    <section
+      className={`${styles.banner} ${guideOpen ? styles.bannerExpanded : ""}`}
+      aria-labelledby="seller-cta-heading"
+    >
+      <svg
+        className={`${styles.sparkle} ${styles.sparkleLeft}`}
+        viewBox="0 0 24 24"
+        fill="currentColor"
+        aria-hidden="true"
+      >
+        <path d="M12 2L14.4 9.6L22 12L14.4 14.4L12 22L9.6 14.4L2 12L9.6 9.6Z" />
+      </svg>
+      <svg
+        className={`${styles.sparkle} ${styles.sparkleRight}`}
+        viewBox="0 0 24 24"
+        fill="currentColor"
+        aria-hidden="true"
+      >
+        <path d="M12 2L14.4 9.6L22 12L14.4 14.4L12 22L9.6 14.4L2 12L9.6 9.6Z" />
+      </svg>
 
-      <div className={styles.panel}>
+      <div className={styles.inner}>
         <div className={styles.copy}>
           <p className={styles.eyebrow}>
             {marketplaceHref ? "SUPPORT STUDENT ENTREPRENEURSHIP" : "START SELLING ON BUY-U"}

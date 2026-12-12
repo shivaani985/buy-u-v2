@@ -5,16 +5,21 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  ArrowRight,
   Bell,
   ChevronDown,
+  ChevronRight,
   Gift,
   Heart,
+  HeartHandshake,
+  Home,
   LogOut,
   Menu,
   MessageCircle,
   Package,
   Search,
   ShieldCheck,
+  ShoppingBag,
   ShoppingCart,
   Store,
   User,
@@ -447,7 +452,7 @@ export function SiteHeader({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search for items, services, or student businesses..."
-              className="w-full bg-transparent text-[13.5px] text-[#14121A] placeholder:text-[#767185] focus:outline-none"
+              className="w-full bg-transparent text-[13.5px] text-[#14121A] placeholder:text-[#767185] focus:outline-none [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-cancel-button]:hidden"
             />
             {searchQuery ? (
               <button
@@ -797,133 +802,196 @@ export function SiteHeader({
       {mobileOpen ? (
         <div
           id="mobile-nav-drawer"
-          className="bu-popover-in pointer-events-auto mx-auto mt-2 w-full max-w-[1440px] origin-top rounded-2xl border border-[#E2E0EB] bg-white p-4 shadow-[0_12px_32px_rgba(20,18,26,0.10)] lg:hidden"
+          className="bu-popover-in pointer-events-auto mx-auto mt-2 max-h-[calc(100dvh-5.5rem)] w-full max-w-[1440px] origin-top overflow-y-auto rounded-2xl border border-[#E2E0EB] bg-white p-4 shadow-[0_12px_32px_rgba(20,18,26,0.10)] lg:hidden"
         >
           <form
             onSubmit={handleSearchSubmit}
             role="search"
             aria-label="Mobile search campus marketplace"
-            className="mb-3 flex h-11 items-center rounded-full bg-[#F0EEF3] px-3.5"
+            className="mb-3.5 flex h-11 items-center rounded-full bg-[#F0EEF3] px-3.5"
           >
-            <Search className="mr-2 h-4 w-4 text-[#5A5568]" aria-hidden="true" />
+            <Search className="mr-2 h-4 w-4 shrink-0 text-[#5A5568]" aria-hidden="true" />
             <input
               type="search"
+              enterKeyHint="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search items, services, or food..."
-              className="w-full bg-transparent text-sm text-[#14121A] placeholder:text-[#767185] focus:outline-none"
+              placeholder="Search Buy-U..."
+              className="min-w-0 flex-1 bg-transparent text-sm text-[#14121A] placeholder:text-[#767185] focus:outline-none [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-cancel-button]:hidden"
             />
+            {searchQuery ? (
+              <button
+                type="button"
+                onClick={() => setSearchQuery("")}
+                aria-label="Clear search"
+                className="ml-1 flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-[#6B6779] hover:bg-[#E2E0EB] hover:text-[#14121A]"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            ) : null}
             <button
               type="submit"
-              className="bu-press ml-2 rounded-full bg-[#4E2A84] px-3.5 py-1 text-xs font-semibold text-white"
+              aria-label="Search Buy-U"
+              className="bu-press ml-1 flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-[#4E2A84] transition-colors hover:bg-[#EDE5F6]"
             >
-              Search
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </button>
           </form>
 
-          <nav aria-label="Mobile primary" className="flex flex-col gap-1">
-            {navLinks.map((link) => {
-              const isActive =
-                (link.href === "/" && pathname === "/") ||
-                (link.href === "/marketplace" && pathname === "/marketplace") ||
-                (link.href === "/free-items" && pathname.startsWith("/free-items")) ||
-                (link.label === "Seller Hub" && pathname.startsWith("/seller"));
-              return (
-                <Link
-                  key={link.label}
-                  href={link.href}
-                  onClick={() => setMobileOpen(false)}
-                  aria-current={isActive ? "page" : undefined}
-                  className={`rounded-xl px-3 py-2.5 text-sm font-medium transition-colors ${
-                    isActive
-                      ? "bg-[#EDE5F6] font-semibold text-[#4E2A84]"
-                      : "text-[#14121A] hover:bg-[#F5F3FA]"
-                  }`}
-                >
-                  {link.label}
-                </Link>
-              );
-            })}
+          <nav aria-label="Mobile primary" className="flex flex-col">
+            {session.isAuthenticated ? (
+              <>
+                <p className="mb-2 text-[11px] font-bold uppercase tracking-[0.08em] text-[#6B6779]">
+                  Quick Access
+                </p>
+                <div className="grid grid-cols-3 gap-2">
+                  {[
+                    {
+                      href: "/orders",
+                      label: "My Orders",
+                      active: pathname.startsWith("/orders"),
+                      icon: <Package className="h-[18px] w-[18px] text-[#4E2A84]" aria-hidden="true" />,
+                      badge: 0,
+                      show: true,
+                    },
+                    {
+                      href: "/favourites",
+                      label: "Favourites",
+                      active: pathname.startsWith("/favourites"),
+                      icon: <Heart className="h-[18px] w-[18px] text-[#E11D48]" aria-hidden="true" />,
+                      badge: 0,
+                      show: true,
+                    },
+                    {
+                      href: "/messages",
+                      label: "Messages",
+                      active: pathname.startsWith("/messages"),
+                      icon: <MessageCircle className="h-[18px] w-[18px] text-[#4E2A84]" aria-hidden="true" />,
+                      badge: effectiveUnreadCount,
+                      show: true,
+                    },
+                    {
+                      href: "/notifications",
+                      label: "Notifications",
+                      active: pathname.startsWith("/notifications"),
+                      icon: <Bell className="h-[18px] w-[18px] text-[#008386]" aria-hidden="true" />,
+                      badge: effectiveNotifCount,
+                      show: true,
+                    },
+                    {
+                      href: "/rewards",
+                      label: "My Rewards",
+                      active: pathname.startsWith("/rewards"),
+                      icon: <Gift className="h-[18px] w-[18px] text-[#4E2A84]" aria-hidden="true" />,
+                      badge: 0,
+                      show: canViewRewards,
+                    },
+                    {
+                      href: "/account",
+                      label: "My Account",
+                      active: pathname.startsWith("/account"),
+                      icon: <User className="h-[18px] w-[18px] text-[#4E2A84]" aria-hidden="true" />,
+                      badge: 0,
+                      show: true,
+                    },
+                  ]
+                    .filter((item) => item.show)
+                    .map((item) => (
+                      <Link
+                        key={item.href}
+                        href={item.href}
+                        onClick={() => setMobileOpen(false)}
+                        aria-current={item.active ? "page" : undefined}
+                        className={`flex min-h-[68px] flex-col items-center justify-center gap-1.5 rounded-2xl border px-1.5 py-2.5 text-center transition-colors ${
+                          item.active
+                            ? "border-[#D7C7EE] bg-[#EDE5F6] text-[#4E2A84]"
+                            : "border-[#EAE7F2] bg-[#FAF9FC] text-[#14121A] hover:bg-[#F3EEFB]"
+                        }`}
+                      >
+                        <span className="flex items-center justify-center gap-1">
+                          {item.icon}
+                          {item.badge > 0 ? (
+                            <span className="tabular-price inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#4E2A84] px-1 text-[10px] font-bold text-white">
+                              {item.badge > 99 ? "99+" : item.badge}
+                            </span>
+                          ) : null}
+                        </span>
+                        <span className="text-[11.5px] font-semibold leading-tight">
+                          {item.label}
+                        </span>
+                      </Link>
+                    ))}
+                </div>
 
-            <div className="my-1 border-t border-[#F0EEF3]" />
-
-            <Link
-              href="/favourites"
-              onClick={() => setMobileOpen(false)}
-              className="flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-medium text-[#14121A] hover:bg-[#F5F3FA]"
-            >
-              <Heart className="h-4 w-4 text-[#E11D48]" aria-hidden="true" />
-              <span>Favourites</span>
-            </Link>
-
-            <Link
-              href="/messages"
-              onClick={() => setMobileOpen(false)}
-              className="flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium text-[#14121A] hover:bg-[#F5F3FA]"
-            >
-              <span className="flex items-center gap-2.5">
-                <MessageCircle className="h-4 w-4 text-[#4E2A84]" aria-hidden="true" />
-                <span>Messages</span>
-              </span>
-              {effectiveUnreadCount > 0 ? (
-                <span className="tabular-price rounded-full bg-[#EDE5F6] px-2 py-0.5 text-xs font-semibold text-[#4E2A84]">
-                  {effectiveUnreadCount}
-                </span>
-              ) : null}
-            </Link>
-
-            <Link
-              href="/notifications"
-              onClick={() => setMobileOpen(false)}
-              className="flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium text-[#14121A] hover:bg-[#F5F3FA]"
-            >
-              <span className="flex items-center gap-2.5">
-                <Bell className="h-4 w-4 text-[#008386]" aria-hidden="true" />
-                <span>Notifications</span>
-              </span>
-              {effectiveNotifCount > 0 ? (
-                <span className="tabular-price rounded-full bg-[#EDE5F6] px-2 py-0.5 text-xs font-semibold text-[#4E2A84]">
-                  {effectiveNotifCount > 99 ? "99+" : effectiveNotifCount}
-                </span>
-              ) : null}
-            </Link>
-
-            {session.isActiveAdmin ? (
-              <Link
-                href="/admin"
-                onClick={() => setMobileOpen(false)}
-                className="flex items-center gap-2.5 rounded-xl bg-[#EDE5F6]/70 px-3 py-2.5 text-sm font-semibold text-[#4E2A84]"
-              >
-                <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-                <span>Admin Console</span>
-              </Link>
+                <div className="my-3 border-t border-[#F0EEF3]" />
+              </>
             ) : null}
 
-            <div className="mt-2 border-t border-[#F0EEF3] pt-3">
-              {session.isAuthenticated ? (
-                <div className="flex flex-col gap-2">
+            <p className="mb-1.5 text-[11px] font-bold uppercase tracking-[0.08em] text-[#6B6779]">
+              Explore Buy-U
+            </p>
+            <div className="flex flex-col gap-1">
+              {navLinks.map((link) => {
+                const isActive =
+                  (link.href === "/" && pathname === "/") ||
+                  (link.href === "/marketplace" && pathname === "/marketplace") ||
+                  (link.href === "/free-items" && pathname.startsWith("/free-items")) ||
+                  (link.label === "Seller Hub" && pathname.startsWith("/seller"));
+                const LinkIcon =
+                  link.href === "/"
+                    ? Home
+                    : link.href === "/marketplace"
+                      ? ShoppingBag
+                      : link.href === "/free-items"
+                        ? HeartHandshake
+                        : Store;
+                return (
                   <Link
-                    href="/account"
+                    key={link.label}
+                    href={link.href}
                     onClick={() => setMobileOpen(false)}
-                    className="rounded-xl border border-[#4E2A84]/30 bg-[#EDE5F6]/50 px-3 py-2.5 text-sm font-semibold text-[#4E2A84]"
+                    aria-current={isActive ? "page" : undefined}
+                    className={`flex min-h-[44px] items-center justify-between gap-2 rounded-xl px-3 py-2 text-sm transition-colors ${
+                      isActive
+                        ? "bg-[#EDE5F6] font-semibold text-[#4E2A84]"
+                        : "font-medium text-[#14121A] hover:bg-[#F5F3FA]"
+                    }`}
                   >
-                    Account ({displayName})
+                    <span className="flex items-center gap-2.5">
+                      <LinkIcon className="h-[18px] w-[18px] shrink-0 text-[#4E2A84]" aria-hidden="true" />
+                      <span>{link.label}</span>
+                    </span>
+                    <ChevronRight className="h-4 w-4 shrink-0 text-[#8E889B]" aria-hidden="true" />
                   </Link>
-                  {canViewRewards && (
-                    <Link href="/rewards" onClick={() => setMobileOpen(false)}
-                      className="flex min-h-11 items-center gap-2 rounded-xl border border-border-crisp bg-white px-3 py-2 text-sm font-semibold text-brand-purple">
-                      <Gift size={16} aria-hidden="true" /> My Rewards
-                    </Link>
-                  )}
-                  <form action={signOutAction}>
-                    <button
-                      type="submit"
-                      className="w-full cursor-pointer rounded-xl border border-[#E2E0EB] bg-white px-3 py-2.5 text-left text-sm font-medium text-[#B42318] hover:bg-[#FEF2F2]"
-                    >
-                      Sign Out
-                    </button>
-                  </form>
-                </div>
+                );
+              })}
+
+              {session.isActiveAdmin ? (
+                <Link
+                  href="/admin"
+                  onClick={() => setMobileOpen(false)}
+                  className="flex min-h-[44px] items-center justify-between gap-2 rounded-xl bg-[#EDE5F6]/70 px-3 py-2 text-sm font-semibold text-[#4E2A84]"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <ShieldCheck className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
+                    <span>Admin Console</span>
+                  </span>
+                  <ChevronRight className="h-4 w-4 shrink-0 text-[#4E2A84]" aria-hidden="true" />
+                </Link>
+              ) : null}
+            </div>
+
+            <div className="mt-3 border-t border-[#F0EEF3] pt-2.5">
+              {session.isAuthenticated ? (
+                <form action={signOutAction}>
+                  <button
+                    type="submit"
+                    className="flex min-h-[44px] w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-medium text-[#B42318] transition-colors hover:bg-[#FEF2F2]"
+                  >
+                    <LogOut className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>Sign Out</span>
+                  </button>
+                </form>
               ) : (
                 <div className="grid grid-cols-2 gap-2">
                   <Link

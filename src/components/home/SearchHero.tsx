@@ -129,7 +129,7 @@ export function SearchHero({ session, useDemo = false }: SearchHeroProps) {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search products, food and services..."
-            className="min-w-0 flex-1 bg-transparent text-[14px] text-[#14121A] placeholder:text-[#767185] focus:outline-none sm:text-[15px]"
+            className="min-w-0 flex-1 bg-transparent text-[14px] text-[#14121A] placeholder:text-[#767185] focus:outline-none sm:text-[15px] [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-cancel-button]:hidden"
           />
           {query ? (
             <button

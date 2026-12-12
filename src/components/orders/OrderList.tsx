@@ -402,7 +402,7 @@ export function OrderList({
                   value={search}
                   onChange={(event) => update("q", event.target.value)}
                   placeholder="Search by order code, item, or seller..."
-                  className="min-h-10 min-w-0 flex-1 bg-transparent text-sm text-[#14121A] placeholder:text-[#858094] focus:outline-none"
+                  className="min-h-10 min-w-0 flex-1 bg-transparent text-sm text-[#14121A] placeholder:text-[#858094] focus:outline-none [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-cancel-button]:hidden"
                 />
                 {search ? (
                   <button
