@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { Info } from "lucide-react";
 import { CategoryGrid } from "@/components/home/CategoryGrid";
 import { HomeListingSection } from "@/components/home/HomeListingSection";
+import { InterestReminderModal } from "@/components/home/InterestReminderModal";
 import { SearchHero } from "@/components/home/SearchHero";
 import { SellerCta } from "@/components/home/SellerCta";
 import { LandingPage } from "@/components/landing/LandingPage";
@@ -74,19 +75,41 @@ async function HomeContent({ session, useDemo }: {
 
   let favouriteIds: string[] = [];
   let recommendations: Listing[] = [];
+  let showInterestReminder = false;
   if (!useDemo && session.isActiveMember && session.profile?.id) {
     const supabase = await createSupabaseServerClient();
     if (supabase) {
-      const { data: favRows } = await supabase
-        .from("favourites")
-        .select("listing_id")
-        .eq("user_id", session.profile.id);
-      if (favRows) {
-        favouriteIds = (favRows as { listing_id: string }[]).map(
+      const buyerEligible = evaluateBuyerEligibility(session).eligible;
+      const checkInterests = buyerEligible && !session.isActiveAdmin;
+      const [favRes, interestCheckRes] = await Promise.all([
+        supabase
+          .from("favourites")
+          .select("listing_id")
+          .eq("user_id", session.profile.id),
+        checkInterests
+          ? supabase
+              .from("user_category_interests")
+              .select("category_id")
+              .eq("user_id", session.profile.id)
+              .limit(1)
+          : Promise.resolve({ data: null, error: null }),
+      ]);
+      if (favRes.data) {
+        favouriteIds = (favRes.data as { listing_id: string }[]).map(
           (r) => r.listing_id
         );
       }
-      if (listingsResult.source === "supabase" && evaluateBuyerEligibility(session).eligible) {
+      // LOGIC: INTEREST PERSONALISATION REMINDER
+      // Show only to eligible non-admin members whose interest query succeeded with zero saved interests.
+      if (
+        checkInterests &&
+        !interestCheckRes.error &&
+        Array.isArray(interestCheckRes.data) &&
+        interestCheckRes.data.length === 0
+      ) {
+        showInterestReminder = true;
+      }
+      if (listingsResult.source === "supabase" && buyerEligible) {
         const latest = uniqueHomeListings(listingsResult.data).slice(0, 6).map((item) => item.id);
         // LOGIC: RECOMMENDATIONS — Calls Supabase RPC get_member_recommendations using member category interests
         let ranked = await supabase.rpc("get_member_recommendations", { p_exclude: latest });
@@ -111,6 +134,9 @@ async function HomeContent({ session, useDemo }: {
 
   return (
     <>
+      {showInterestReminder && session.profile?.id ? (
+        <InterestReminderModal userId={session.profile.id} />
+      ) : null}
       <CategoryGrid categories={categoriesResult.data} source={categoriesResult.source} useDemo={useDemo} />
       <HomeListingSection
         listings={listingsResult.data}
