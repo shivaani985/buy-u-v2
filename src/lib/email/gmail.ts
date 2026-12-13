@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import nodemailer from "nodemailer";
 import type { EmailTransport } from "./worker";
 
+// API: GMAIL SMTP TRANSPORT — Creates Nodemailer transport for outbound transactional emails
 export function createGmailTransport() {
   if (typeof window !== "undefined") throw new Error("SMTP requires a server.");
 

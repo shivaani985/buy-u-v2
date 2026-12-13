@@ -688,6 +688,7 @@ export async function ensureSandboxBillForCheckoutSession(input: {
  * The bill-slot RPC has already released its transaction before this request.
  * Verify a reusable bill before sending the buyer back to FPX.
  */
+// LOGIC: PAYMENT RETRY SAFEGUARD — Blocks Pay Now while ToyyibPay reports an unresolved pending status (2 or 4) so buyers do not double-pay
 async function getBillResumeError(billCode: string, reference: string, deadline: string | null) {
   const result = await verifyAndReconcileBillPayment({ billCode, expectedOrderCode: reference });
   if (result.outcome === "late_payment_reconciliation") {
@@ -928,6 +929,7 @@ export async function verifyAndReconcileBillPayment(input: {
       };
     }
 
+    // LOGIC: UNIFIED CHECKOUT PAYMENT CONFIRM — Atomically marks multi-seller checkout Paid & commits stock/coupons
     const { data: rpcOutcome, error: rpcErr } = await service.rpc(
       "confirm_checkout_payment_atomic",
       {
@@ -1175,6 +1177,7 @@ export async function verifyAndReconcileBillPayment(input: {
     };
   }
 
+  // LOGIC: LEGACY ORDER PAYMENT CONFIRM — Legacy single-order atomic payment confirmation RPC
   // Both "confirm_paid" and "late_payment_reconciliation" execute atomically via hosted RPC
   const { data: rpcOutcome, error: rpcErr } = await service.rpc(
     "confirm_order_payment_atomic",

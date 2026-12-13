@@ -202,6 +202,7 @@ interface PendingConfirmState {
   onConfirm: (reason: string) => Promise<{ ok: boolean; message: string }>;
 }
 
+// UI: ADMIN MANAGEMENT PORTAL — Unified module renderer for users, listings, payments, refunds, withdrawals, reports, reviews & audit logs
 export function AdminPlatformPortalClient({
   initialTab,
   singleSection,

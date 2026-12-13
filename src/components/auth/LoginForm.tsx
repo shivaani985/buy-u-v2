@@ -77,6 +77,7 @@ export function LoginForm(props: LoginFormProps) {
         </div>
       ) : null}
 
+      {/* UI: LOGIN BUTTON — Primary submit button for /login and /admin/login */}
       <button
         type="submit"
         disabled={pending}

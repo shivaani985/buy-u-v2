@@ -27,6 +27,7 @@ interface StorefrontIdentityHeaderProps {
   actions?: ReactNode;
 }
 
+// UI: STOREFRONT BANNER & LOGO — Seller shop banner, logo, and status header (/store/[sellerId])
 export function StorefrontIdentityHeader({
   variant,
   shopName,

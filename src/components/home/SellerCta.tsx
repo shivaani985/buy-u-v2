@@ -8,6 +8,8 @@ import styles from "./seller-cta.module.css";
 
 const artwork = "/images/home/seller-cta-";
 
+// UI: HOMEPAGE CTA BANNER — Pill-shaped student & staff promo banner (edit heading, buttons and Yubi mascot here)
+// Staff stay buyers only; student selling links are only shown when marketplaceHref is not passed.
 export function SellerCta({ marketplaceHref }: { marketplaceHref?: string }) {
   const [guideOpen, setGuideOpen] = useState(false);
 

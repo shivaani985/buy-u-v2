@@ -69,6 +69,7 @@ function getAvailabilityBadgeClass(
   }
 }
 
+// UI: PRODUCT CARD — Shared listing card across Home, Marketplace, Favourites, and Storefront
 export function MarketplaceListingCard({
   listing,
   isFavourited = false,

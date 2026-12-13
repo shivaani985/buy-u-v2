@@ -50,6 +50,7 @@ export interface AdminSidebarCounters {
   activeDisputes: number | null;
 }
 
+// UI: ADMIN SIDEBAR — Left navigation drawer and module links for the Admin Console (/admin/*)
 export function AdminSidebar({
   counters,
   onNavigate,

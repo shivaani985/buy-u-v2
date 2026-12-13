@@ -133,6 +133,7 @@ export function RegisterForm() {
         minLength={8}
       />
 
+      {/* UI: REGISTER BUTTON — Primary submit button for /register */}
       <button
         type="submit"
         disabled={pending}

@@ -39,6 +39,7 @@ interface SiteHeaderProps {
   unreadNotificationCount?: number;
 }
 
+// UI: NAVBAR LOGO & LINKS — Global member header bar (affects all signed-in pages)
 export function SiteHeader({
   session,
   cartCount = 0,
@@ -798,7 +799,7 @@ export function SiteHeader({
         </div>
       </div>
 
-      {/* Mobile Dropdown Drawer */}
+      {/* UI: MOBILE QUICK ACCESS GRID — Mobile drawer search, 3x2 shortcuts (My Orders, Favourites, Messages, Notifications, My Rewards, My Account) and Explore Buy-U links */}
       {mobileOpen ? (
         <div
           id="mobile-nav-drawer"

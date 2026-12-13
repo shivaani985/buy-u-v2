@@ -17,6 +17,7 @@ export interface AiListingDescriptionAssistantProps {
   onUseDescription: (text: string) => void;
 }
 
+// UI: AI LISTING DESCRIPTION ASSISTANT — Gemini-powered listing description generator on /sell & /sell/[id]
 export function AiListingDescriptionAssistant({
   listingType,
   getContext,

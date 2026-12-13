@@ -47,6 +47,7 @@ export interface EmailValidationResult {
  * - Staff:   user@ums.edu.my
  * Rejects lookalike or spoofed subdomains.
  */
+// LOGIC: EMAIL VALIDATION — Enforces official UMSKAL student (@iluv.ums.edu.my) and staff (@ums.edu.my) domains
 export function validateUniversityEmail(raw: string): EmailValidationResult {
   const normalized = raw.trim().toLowerCase();
   if (!normalized || !normalized.includes("@")) {

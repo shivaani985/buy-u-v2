@@ -7,6 +7,7 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
  * Handles Supabase Auth email verification, PKCE OAuth/magic-link codes,
  * and password recovery callbacks.
  */
+// LOGIC: SIGNUP & RECOVERY CALLBACK — Verifies Supabase email links; signup flow clears the session so users sign in manually
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = new URL(request.url);
   const code = searchParams.get("code");

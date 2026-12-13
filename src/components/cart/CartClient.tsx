@@ -45,6 +45,7 @@ function getInitials(name: string): string {
   return `${first.charAt(0)}${second.charAt(0)}`.toUpperCase();
 }
 
+// UI: CART HANDOVER NOTICE & CHECKOUT BUTTON — Buyer shopping cart (/cart)
 export function CartClient({ summary }: CartClientProps) {
   const router = useRouter();
   const [isNavigating, startNavTransition] = useTransition();

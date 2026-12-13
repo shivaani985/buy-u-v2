@@ -80,6 +80,7 @@ function getHeaderStatusPillClass(tab: string, label: string): string {
   return "border-[#E2E0EB] bg-[#F0EEF3] text-[#4A4656]";
 }
 
+// UI: SELLER ORDER DETAILS & PICKUP PIN VERIFY — Seller handover instructions and 6-digit PIN verification (/seller/orders/[orderId])
 export function SellerOrderDetails({
   order,
   back,

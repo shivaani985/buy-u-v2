@@ -23,6 +23,7 @@ interface ChatMessage {
   content: string;
 }
 
+// UI: YUBI CHAT BUTTON & PANEL — Floating Yubi AI help assistant (/images/yubi/yubi-avatar.jpg)
 const YUBI_AVATAR_SRC = "/images/yubi/yubi-avatar.jpg";
 
 const WELCOME_MESSAGE =

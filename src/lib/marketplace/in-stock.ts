@@ -1,3 +1,4 @@
+// LOGIC: DEFAULT IN-STOCK FILTER — Keeps "In stock only" ON by default and saves manual OFF per user session
 export const IN_STOCK_PREF_COOKIE = "buyu_in_stock_pref";
 
 export function getInStockScope(userId: string | null | undefined): string {

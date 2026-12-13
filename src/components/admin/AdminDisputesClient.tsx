@@ -47,6 +47,7 @@ function parsePartialRefund(value: string, subtotal: number) {
   return cents > 0 && cents < subtotal ? cents : null;
 }
 
+// UI: ADMIN DISPUTE RESOLUTION — Dispute evidence review and refund/release resolution controls (/admin/disputes)
 export function AdminDisputesClient({ disputes, initialDispute }: AdminDisputesClientProps) {
   const router = useRouter();
   const [filter, setFilter] = useState<FilterKey>("all");

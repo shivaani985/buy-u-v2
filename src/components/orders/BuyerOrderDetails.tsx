@@ -101,6 +101,7 @@ function getInitials(name: string): string {
 
 const STEP_ICONS = [ShoppingBag, CreditCard, PackageCheck, CheckCircle2] as const;
 
+// UI: ORDER COLLECTION REMINDER & PICKUP PIN CARD — Buyer order details (/orders/[orderId])
 export function BuyerOrderDetails({
   order,
   back,

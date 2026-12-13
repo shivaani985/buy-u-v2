@@ -160,6 +160,7 @@ function getCurrentTimestampMs(): number {
   return Date.now();
 }
 
+// UI: MESSAGING INTERFACE & SEND MESSAGE — Buyer/seller chat threads, offer cards, and message composer (/messages)
 export function MessagesClient({
   currentUserId,
   initialConversations,

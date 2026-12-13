@@ -12,6 +12,7 @@ interface SearchHeroProps {
   useDemo?: boolean;
 }
 
+// UI: HOME HERO IMAGE — Signed-in homepage hero banner (/images/home/hero-campus-v4.webp) and search bar
 export function SearchHero({ session, useDemo = false }: SearchHeroProps) {
   const router = useRouter();
   const [query, setQuery] = useState("");
@@ -122,6 +123,7 @@ export function SearchHero({ session, useDemo = false }: SearchHeroProps) {
           <label htmlFor="home-hero-search-input" className="sr-only">
             Search products, food and services
           </label>
+          {/* Hide the browser's built-in search X icon because Buy-U renders its own custom clear button below */}
           <input
             id="home-hero-search-input"
             type="search"

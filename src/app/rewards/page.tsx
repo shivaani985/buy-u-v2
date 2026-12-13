@@ -32,6 +32,7 @@ import {
 import { createSupabaseServerClient, getSessionSummary } from "@/lib/supabase/server";
 import { issueRewardCoupon } from "./actions";
 
+// UI: REWARDS BALANCE & COUPON REDEMPTION — Member points balance, history, and claim/redeem page (/rewards)
 export const metadata: Metadata = { title: "My Rewards" };
 
 const VOUCHER_STATUS_META = {

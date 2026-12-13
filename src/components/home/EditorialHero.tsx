@@ -1,3 +1,4 @@
+// LEGACY (UNUSED): Replaced by src/components/home/SearchHero.tsx — do not edit for live homepage changes
 import Image from "next/image";
 import Link from "next/link";
 import {

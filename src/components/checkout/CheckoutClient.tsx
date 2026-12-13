@@ -79,6 +79,7 @@ function formatDateTime(iso: string | null | undefined): string | null {
   }).format(d);
 }
 
+// UI: CHECKOUT PAY BUTTON & ORDER SUMMARY — Unified FPX checkout (/checkout)
 export function CheckoutClient({
   initialPreparation,
   selectedCartItemIds = null,

@@ -18,6 +18,7 @@ export interface CouponVoucherCardProps {
   preview?: boolean;
 }
 
+// UI: REWARDS COUPON CARD & REDEEM BUTTON — Member voucher/coupon card on /rewards
 export function CouponVoucherCard({
   name,
   description,

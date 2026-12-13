@@ -34,6 +34,7 @@ async function parseIncomingCallbackBody(
  * authoritative server-to-server `getBillTransactions` verification before calling
  * `confirm_order_payment_atomic`.
  */
+// API: PAYMENT CALLBACK — ToyyibPay webhook that always re-verifies server-side before marking an order Paid
 export async function POST(request: Request) {
   const raw = await parseIncomingCallbackBody(request);
   const envelope = parseToyyibPayWebhookEnvelope(raw);

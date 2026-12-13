@@ -301,6 +301,7 @@ function ActivityIcon({ action }: { action: string }) {
   );
 }
 
+// UI: ADMIN OVERVIEW DASHBOARD — Top-level platform KPIs, queues, and quick navigation (/admin)
 export function AdminDashboardClient({ data }: { data: AdminDashboardData }) {
   const router = useRouter();
   const [showCustom, setShowCustom] = useState(data.range === "custom");

@@ -5,6 +5,7 @@ import type { Listing } from "@/types/marketplace";
  * (Latest on Campus, More Campus Finds). Preserves services (`availableStock === null`),
  * variants/reserved stock (`availableStock > 0`), and open food pre-orders.
  */
+// LOGIC: HOMEPAGE DISCOVERY AVAILABILITY — Excludes sold-out items and closed pre-orders before slicing homepage slots
 export function isListingAvailableForDiscovery(
   item: Listing,
   nowMs: number = Date.now()

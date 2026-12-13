@@ -95,6 +95,7 @@ const INPUT_CLASS =
 const CARD_CLASS =
   "rounded-[20px] border border-[#E2E0EB] bg-white p-5 shadow-[0_2px_10px_rgba(20,18,26,0.04)] sm:p-6";
 
+// UI: CREATE LISTING FORM — Listing details, title validation, photo upload, variations, and Publish button (/sell)
 export function SellListingForm({
   categories,
   collectionAreas,

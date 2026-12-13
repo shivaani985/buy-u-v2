@@ -92,6 +92,7 @@ function resolveCategorySlug(
   return slot.fallbackSlug;
 }
 
+// UI: HOME CATEGORY GRID — Browse-by-category strip on the signed-in homepage
 export function CategoryGrid({
   categories,
   useDemo = false,

@@ -1,3 +1,4 @@
+// LEGACY (UNUSED): Replaced by src/components/home/DiscoveryBanners.tsx — do not edit for live homepage changes
 import { FreeNoticeVisibility } from "@/components/free-items/FreeNoticeVisibility";
 import Image from "next/image";
 import Link from "next/link";

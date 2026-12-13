@@ -136,6 +136,7 @@ function getTypePillClass(
   }
 }
 
+// UI: SELLER ANALYTICS CHARTS & KPIS — Seller revenue, orders, top listings, and earnings breakdown (/seller/analytics)
 export function SellerAnalyticsClient({
   range,
   customStart = null,

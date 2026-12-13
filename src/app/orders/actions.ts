@@ -99,6 +99,7 @@ async function readOrderPreorderCollectionStart(
  * Seller-only atomic Pickup PIN verification (`paid` -> `handed_over`).
  * Never logs or returns the buyer's PIN.
  */
+// LOGIC: PICKUP PIN VERIFY — Seller verifies buyer's 6-digit pickup PIN to complete handover
 export async function verifySellerPickupPinAction(
   orderId: string,
   pin: string
@@ -421,6 +422,7 @@ export async function getOrderCompletionMode(): Promise<"unified" | "legacy" | "
   return error?.code === "PGRST202" || error?.code === "42883" ? "legacy" : "unavailable";
 }
 
+// LOGIC: PICKUP PIN REVEAL — Buyer acknowledges receipt to reveal their 6-digit completion PIN
 export async function revealOrderCompletionPinAction(orderId: string, acknowledged: boolean) {
   const unavailable = { pin: null, error: "The completion PIN is unavailable for this order." };
   if (!UUID_RE.test(orderId) || acknowledged !== true) return unavailable;

@@ -988,7 +988,7 @@ export function ProductDetailClient({
                       </div>
                     ) : null}
 
-                    {/* Primary Add to Cart CTA */}
+                    {/* UI: ADD TO CART BUTTON — Primary desktop Add to Cart CTA on /listing/[id] */}
                     <button
                       type="submit"
                       disabled={!canAddToCart || isCartPending}
@@ -1664,6 +1664,7 @@ export function ProductDetailClient({
               name="quantity"
               value={String(clampedQuantity)}
             />
+            {/* UI: MOBILE ADD TO CART BUTTON — Sticky bottom CTA bar on mobile screens (< 1024px) */}
             <button
               type="submit"
               disabled={!canAddToCart || isCartPending}

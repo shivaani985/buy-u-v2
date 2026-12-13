@@ -14,6 +14,7 @@ export const dynamic = "force-dynamic";
  * (supports both Phase 6B.4 unified `checkoutSessionId` and legacy `orderId` / `billCode`)
  * via authoritative server-to-server `getBillTransactions`.
  */
+// API: PAYMENT VERIFICATION — Buyer return check that verifies payment server-side via ToyyibPay API
 export async function POST(request: Request) {
   const session = await getSessionSummary();
   const eligibility = evaluateBuyerEligibility(session);

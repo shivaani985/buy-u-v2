@@ -57,6 +57,7 @@ export type GeminiGenerateResult =
       message: string;
     };
 
+// API: GEMINI & OPENROUTER FALLBACK — Primary Google Gemini model + optional OpenRouter fallback configuration
 export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
 export const DEFAULT_OPENROUTER_MODEL = "openai/gpt-5-mini";
 const OPENROUTER_RESERVED_MS = 18_000;

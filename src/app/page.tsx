@@ -88,6 +88,7 @@ async function HomeContent({ session, useDemo }: {
       }
       if (listingsResult.source === "supabase" && evaluateBuyerEligibility(session).eligible) {
         const latest = uniqueHomeListings(listingsResult.data).slice(0, 6).map((item) => item.id);
+        // LOGIC: RECOMMENDATIONS — Calls Supabase RPC get_member_recommendations using member category interests
         let ranked = await supabase.rpc("get_member_recommendations", { p_exclude: latest });
         // A small catalogue may have no other eligible cards beyond Latest on Campus.
         if (!ranked.error && ranked.data?.length === 0 && latest.length > 0) {

@@ -165,6 +165,7 @@ export function couponSen(value: string, max = 2147483647): number | null {
   return sen <= max ? sen : null;
 }
 
+// LOGIC: REWARD COUPON ISSUANCE LIMIT — Exact integer-sen floor(budget / discount) for new coupon campaigns
 export function computeCampaignIssuanceLimit(
   budgetSen: number | null,
   discountSen: number | null,

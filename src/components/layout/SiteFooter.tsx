@@ -12,6 +12,7 @@ interface SiteFooterProps {
   isActiveAdmin?: boolean;
 }
 
+// UI: SITE FOOTER — Global footer bar and logo (/images/logo/buyu-logo.png) across public & member pages
 export function SiteFooter({
   isAuthenticated = true,
   isEligibleSeller = false,

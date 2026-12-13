@@ -20,6 +20,7 @@ const MIN_OFFER_SEN = 200;
 const OFFER_RESERVATION_TTL_MS = 30 * 60 * 1000;
 
 /** Verified from hosted `orders`: 2% platform commission on item subtotal. */
+// LOGIC: PLATFORM COMMISSION & BUYER FPX FEE — 2% seller commission + one RM1.00 (100 sen) FPX fee per checkout
 export const PLATFORM_COMMISSION_RATE = 0.02;
 
 /** Verified from hosted `orders.fpx_fee_sen` default & ToyyibPay `transactionCharge`. */
@@ -93,6 +94,7 @@ export interface CartOrderPreparationResult {
  * count); each seller receives an independent internal order with 2% commission and
  * `fpxFeeSen = 0` so per-seller refunds never duplicate the checkout FPX fee.
  */
+// LOGIC: MULTI-SELLER CHECKOUT PLAN — Splits cart into per-seller orders with 2% commission each and one RM1 FPX fee total
 export function prepareCartOrderPlans(
   eligibility: BuyerEligibilityResult,
   checkout: CheckoutPreparationSummary
@@ -190,6 +192,7 @@ export type OfferCheckoutPlanResult =
  * - Strictly enforces buyer ownership, non-self-purchase, active listing,
  *   locked negotiated price (RM 2.00..listingPrice), and strict 30m hold deadline.
  */
+// LOGIC: MAKE OFFER CHECKOUT PLAN — Checks offer eligibility (non-food, non-pre-order), locked price (min RM2), and 30-min payment hold
 export function prepareOfferOrderPlan(
   input: OfferCheckoutValidationInput
 ): OfferCheckoutPlanResult {

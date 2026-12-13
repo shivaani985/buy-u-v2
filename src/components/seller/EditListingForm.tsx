@@ -143,6 +143,7 @@ type AdjustingTarget =
   | { source: "kept"; index: number; path: string; url: string }
   | { source: "new"; id: string; url: string; mimeType: string };
 
+// UI: EDIT LISTING FORM — Edit listing fields, images, stock/variations, and Save Changes button (/sell/[id])
 export function EditListingForm({
   listing,
   categories,

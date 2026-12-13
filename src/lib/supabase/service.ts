@@ -11,6 +11,7 @@ let cachedServiceClient: SupabaseClient | null = null;
  *
  * NEVER import this module from any client component.
  */
+// DATABASE: SERVICE ROLE CLIENT — Server-only privileged Supabase client for pre-authorized admin/worker tasks
 export function getServerServiceClient(): SupabaseClient | null {
   if (typeof window !== "undefined") {
     throw new Error("Server service client cannot be used in the browser.");

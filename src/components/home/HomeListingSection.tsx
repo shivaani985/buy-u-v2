@@ -17,6 +17,7 @@ interface HomeListingSectionProps {
   recommendations?: Listing[];
 }
 
+// UI: HOME RECOMMENDED & LATEST LISTINGS — Latest on Campus, Recommended for You, and More Campus Finds
 export function HomeListingSection({
   listings,
   source,

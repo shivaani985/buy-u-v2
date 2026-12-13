@@ -46,6 +46,7 @@ async function MarketplacePreviews() {
   return <LandingPreviews previews={await getLandingPreviews()} />;
 }
 
+// UI: LANDING HERO, CAMPUS HANDOVER & PLATFORM FEES — Signed-out public landing page (styles in landing.module.css)
 export function LandingPage() {
   return (
     <div className={styles.page}>

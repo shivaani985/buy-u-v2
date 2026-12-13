@@ -9,6 +9,7 @@ import { getPublicSupabaseEnv } from "./env";
  * Cookie-backed server Supabase client using ONLY the publishable/anon key.
  * Strictly respects RLS; never uses SUPABASE_SERVICE_ROLE_KEY.
  */
+// DATABASE: SERVER CLIENT — Cookie-backed Supabase client for Server Components & Actions (respects RLS)
 export async function createSupabaseServerClient(): Promise<SupabaseClient | null> {
   const env = getPublicSupabaseEnv();
   if (!env) return null;

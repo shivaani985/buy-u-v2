@@ -102,6 +102,7 @@ function statusPillClass(status: string): string {
   return "bg-[#F3F1F8] text-[#6B6779] border-[#E2E0EB]";
 }
 
+// UI: FREE ITEMS NOTICEBOARD & POST BUTTON — Browse Free Items, disclaimer, availability notification, and Post Free Item (/free-items)
 export function FreeItemsClient({
   posts,
   notifiedPostIds = [],

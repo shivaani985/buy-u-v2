@@ -224,6 +224,7 @@ const HISTORY_FILTERS: Array<{
   { key: "failed", label: "Failed" },
 ];
 
+// UI: SELLER EARNINGS & WITHDRAWALS — Available/pending balance cards and Request Withdrawal form (/seller/withdrawals)
 export function SellerWithdrawalsClient({
   financials,
   bankAvailable = true,

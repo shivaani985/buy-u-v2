@@ -6,6 +6,7 @@ import { getPublicSupabaseEnv } from "./env";
 
 let browserClient: SupabaseClient | null = null;
 
+// DATABASE: BROWSER CLIENT — Public anon Supabase client for Client Components (respects RLS)
 export function getSupabaseBrowserClient(): SupabaseClient | null {
   const env = getPublicSupabaseEnv();
   if (!env) return null;

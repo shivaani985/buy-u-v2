@@ -102,6 +102,7 @@ function BottomRightHibiscus() {
   );
 }
 
+// UI: AUTH BANNER IMAGE — Campus artwork (/images/auth/umskal-campus.jpg) and brand logo on /login & /register
 export function AuthLayout({
   title,
   accentWord = "Buy-U",

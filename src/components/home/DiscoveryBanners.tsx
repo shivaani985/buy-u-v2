@@ -26,6 +26,7 @@ const banners = [
   },
 ] as const;
 
+// UI: HOME PROMO BANNERS — Campus Services & Free Items promotional cards on signed-in homepage
 export function DiscoveryBanners({ useDemo = false }: { useDemo?: boolean }) {
   return (
     <section aria-label="Campus Services and Free Items discovery" className="py-5 sm:py-6">

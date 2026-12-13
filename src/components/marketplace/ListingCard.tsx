@@ -1,3 +1,4 @@
+// LEGACY (UNUSED): Replaced by src/components/marketplace/MarketplaceListingCard.tsx — do not edit for live cards
 import { formatFoodDate } from "@/lib/food";
 import { FreeNoticeVisibility } from "@/components/free-items/FreeNoticeVisibility";
 import Link from "next/link";

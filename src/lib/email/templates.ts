@@ -81,6 +81,7 @@ function arrangements(orders: Order[]): Row[] {
   });
 }
 
+// UI: EMAIL TEMPLATE — Builds branded Buy-U HTML and plain-text transactional emails
 export function renderEmail(event: EmailEvent, siteUrl: string) {
   const origin = new URL(siteUrl);
   if (origin.protocol !== "https:" || origin.username || origin.password) throw new Error("An HTTPS application URL is required.");
