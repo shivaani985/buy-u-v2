@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useState, useTransition } from "react";
+import { useActionState, useEffect, useRef, useState, useTransition, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -34,6 +34,7 @@ import {
   editVerifiedReviewAction,
   submitVerifiedReviewAction,
 } from "@/app/marketplace-actions";
+import { announceCartAddSuccess } from "@/components/cart/CartSuccessPopup";
 import { ReviewCard } from "@/components/reviews/ReviewCard";
 import { ReviewDialog } from "@/components/reviews/ReviewDialog";
 import { ListingImage } from "@/components/shared/ListingImage";
@@ -165,10 +166,28 @@ export function ProductDetailClient({
   const [isBargainPending, startBargainTransition] = useTransition();
   const [reportOpen, setReportOpen] = useState(false);
 
+  const cartSubmissionInFlight = useRef(false);
   const [cartState, cartFormAction, isCartPending] = useActionState(
-    addToCartAction,
+    async (previousState: AddToCartActionState, formData: FormData) => {
+      try {
+        const result = await addToCartAction(previousState, formData);
+        // FYP viva: both desktop and mobile forms use the same confirmed-success trigger.
+        if (result.status === "success") announceCartAddSuccess();
+        return result;
+      } finally {
+        cartSubmissionInFlight.current = false;
+      }
+    },
     INITIAL_CART_STATE
   );
+
+  function guardCartSubmission(event: FormEvent<HTMLFormElement>) {
+    if (cartSubmissionInFlight.current || isCartPending) {
+      event.preventDefault();
+      return;
+    }
+    cartSubmissionInFlight.current = true;
+  }
 
   useEffect(() => {
     if (cartState.status === "success") {
@@ -926,7 +945,7 @@ export function ProductDetailClient({
                   </p>
                 </div>
               ) : (
-                <form action={cartFormAction} className="space-y-2.5">
+                <form action={cartFormAction} onSubmit={guardCartSubmission} className="space-y-2.5">
                   {product.food?.availabilityMode === "pre_order" &&
                     product.food.preorderCloseAt &&
                     product.food.pickupWindowStart &&
@@ -1052,35 +1071,7 @@ export function ProductDetailClient({
                     ) : null}
                   </div>
 
-                  {cartState.status === "success" && cartState.message ? (
-                    <div
-                      role="status"
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#B8E3E4] bg-[#EDFAF9] px-3.5 py-2.5 text-[12.5px]"
-                    >
-                      <span className="inline-flex items-center gap-1.5 font-semibold text-[#006A6D]">
-                        <Check
-                          className="h-4 w-4 shrink-0"
-                          aria-hidden="true"
-                        />
-                        <span>
-                          {cartState.message}
-                          {inCartForSelection > 0
-                            ? ` · ${inCartForSelection} in cart`
-                            : ""}
-                        </span>
-                      </span>
-                      <Link
-                        href="/cart"
-                        className="inline-flex items-center gap-1 font-semibold text-[#4E2A84] transition-colors hover:text-[#381C63]"
-                      >
-                        <span>View Cart</span>
-                        <ArrowRight
-                          className="h-3.5 w-3.5"
-                          aria-hidden="true"
-                        />
-                      </Link>
-                    </div>
-                  ) : inCartForSelection > 0 ? (
+                  {inCartForSelection > 0 ? (
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E2E0EB] bg-[#FAF9FC] px-3.5 py-2 text-[12.5px]">
                       <span className="inline-flex items-center gap-1.5 font-medium text-[#4A4656]">
                         <ShoppingCart
@@ -1652,7 +1643,7 @@ export function ProductDetailClient({
               {formatSenToRm(activePriceSen * clampedQuantity)}
             </p>
           </div>
-          <form action={cartFormAction}>
+          <form action={cartFormAction} onSubmit={guardCartSubmission}>
             <input type="hidden" name="listingId" value={product.id} />
             <input
               type="hidden"

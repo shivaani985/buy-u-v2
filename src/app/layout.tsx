@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Fraunces, Geist } from "next/font/google";
 import { BuyUAssistantWidget } from "@/components/ai/BuyUAssistantWidget";
+import { CartSuccessPopup } from "@/components/cart/CartSuccessPopup";
 import { SiteFooter } from "@/components/layout/SiteFooter";
 import { SiteHeader } from "@/components/layout/SiteHeader";
 import { NotificationToastListener } from "@/components/notifications/NotificationToastListener";
@@ -69,6 +70,8 @@ export default async function RootLayout({
         {session.isAuthenticated && session.profile?.id ? (
           <NotificationToastListener userId={session.profile.id} />
         ) : null}
+
+        <CartSuccessPopup />
 
         <main id="main-content" className="flex-1">
           {children}

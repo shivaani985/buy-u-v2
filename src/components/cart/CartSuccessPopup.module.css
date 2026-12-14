@@ -1,0 +1,147 @@
+.overlay {
+  position: fixed;
+  z-index: 100;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  pointer-events: none;
+}
+
+.backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgb(20 18 26 / 14%);
+  backdrop-filter: blur(2px);
+  animation: fade-in 300ms ease-out both, fade-out 220ms ease-in 1800ms forwards;
+}
+
+.popup {
+  position: relative;
+  box-sizing: border-box;
+  width: min(260px, 100%);
+  padding: 18px 20px 22px;
+  border-radius: 22px;
+  background: var(--bu-card);
+  color: var(--bu-ink);
+  box-shadow: var(--bu-shadow-raised), 0 12px 36px rgb(20 18 26 / 9%);
+  text-align: center;
+  animation: popup-in 300ms ease-out both, popup-out 220ms ease-in 1800ms forwards;
+}
+
+.illustration {
+  display: block;
+  width: min(128px, 100%);
+  height: auto;
+  margin-inline: auto;
+}
+
+.cart,
+.parcel,
+.check {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.cart {
+  animation: cart-roll 650ms cubic-bezier(.2, .65, .25, 1) both;
+}
+
+.parcel {
+  animation: parcel-drop 650ms ease-out 280ms both;
+}
+
+.check {
+  animation: check-pop 400ms ease-out 860ms both;
+}
+
+.sparkles {
+  animation: sparkle 800ms ease-out 750ms both;
+}
+
+.message {
+  animation: message-in 300ms ease-out 800ms both;
+}
+
+.title {
+  margin: 6px 0 0;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -.025em;
+}
+
+.subtitle {
+  margin: 5px 0 0;
+  color: var(--bu-ink-secondary);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes fade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@keyframes popup-in {
+  from { opacity: 0; transform: scale(.84); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes popup-out {
+  from { opacity: 1; transform: scale(1); }
+  to { opacity: 0; transform: scale(.96); }
+}
+
+@keyframes cart-roll {
+  0% { opacity: 0; transform: translateX(-48px) rotate(-7deg); }
+  26% { opacity: 1; }
+  80% { transform: translateX(5px) rotate(1deg); }
+  100% { opacity: 1; transform: translateX(0) rotate(0); }
+}
+
+@keyframes parcel-drop {
+  0% { opacity: 0; transform: translateY(-37px) rotate(-9deg); }
+  25% { opacity: 1; transform: translateY(-29px) rotate(-6deg); }
+  58% { transform: translateY(2px) rotate(2deg); }
+  77% { transform: translateY(-4px) rotate(-1deg); }
+  100% { opacity: 1; transform: translateY(0) rotate(0); }
+}
+
+@keyframes check-pop {
+  0% { opacity: 0; transform: scale(.1); }
+  65% { opacity: 1; transform: scale(1.18); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+@keyframes sparkle {
+  0% { opacity: 0; }
+  35% { opacity: .85; }
+  100% { opacity: .42; }
+}
+
+@keyframes message-in {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .backdrop,
+  .popup,
+  .cart,
+  .parcel,
+  .check,
+  .sparkles,
+  .message {
+    animation: none;
+  }
+
+  .sparkles {
+    opacity: .42;
+  }
+}

@@ -1,10 +1,9 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import {
   Briefcase,
-  Check,
   Loader2,
   Package,
   Plus,
@@ -12,6 +11,7 @@ import {
   Utensils,
 } from "lucide-react";
 import { addToCartAction } from "@/app/listings/actions";
+import { announceCartAddSuccess } from "@/components/cart/CartSuccessPopup";
 import { FreeNoticeVisibility } from "@/components/free-items/FreeNoticeVisibility";
 import { FavouriteButton } from "@/components/shared/FavouriteButton";
 import { ListingImage } from "@/components/shared/ListingImage";
@@ -78,11 +78,15 @@ export function MarketplaceListingCard({
   currentUserId = null,
   onFavouriteChange,
 }: MarketplaceListingCardProps) {
-  const [cartFeedback, setCartFeedback] = useState<"idle" | "added" | "error">(
-    "idle"
-  );
   const [feedbackMsg, setFeedbackMsg] = useState("");
   const [isPending, startTransition] = useTransition();
+  const quickAddInFlight = useRef(false);
+
+  useEffect(() => {
+    if (!feedbackMsg) return;
+    const timer = window.setTimeout(() => setFeedbackMsg(""), 2600);
+    return () => window.clearTimeout(timer);
+  }, [feedbackMsg]);
 
   const detailHref = listing.isDemo
     ? `/listings/${encodeURIComponent(listing.slug)}?demo=1`
@@ -115,28 +119,27 @@ export function MarketplaceListingCard({
   function handleQuickAdd(e: React.MouseEvent<HTMLButtonElement>) {
     e.preventDefault();
     e.stopPropagation();
-    if (isPending || !canDirectQuickAdd) return;
+    if (quickAddInFlight.current || isPending || !canDirectQuickAdd) return;
+    quickAddInFlight.current = true;
+    setFeedbackMsg("");
 
     startTransition(async () => {
-      const fd = new FormData();
-      fd.set("listingId", listing.id);
-      fd.set("quantity", "1");
-      const res = await addToCartAction({ status: "idle" }, fd);
-      if (res.status === "success") {
-        setCartFeedback("added");
-        setFeedbackMsg(`Added ${listing.title} to cart`);
-        window.dispatchEvent(
-          new CustomEvent("buyu:cart-updated", { detail: { delta: 1 } })
-        );
-        setTimeout(() => {
-          setCartFeedback("idle");
-        }, 1800);
-      } else {
-        setCartFeedback("error");
-        setFeedbackMsg(res.message || "Open listing to add to cart");
-        setTimeout(() => {
-          setCartFeedback("idle");
-        }, 2600);
+      try {
+        const fd = new FormData();
+        fd.set("listingId", listing.id);
+        fd.set("quantity", "1");
+        const res = await addToCartAction({ status: "idle" }, fd);
+        if (res.status === "success") {
+          // FYP viva: show the popup only after the server confirms the cart update.
+          announceCartAddSuccess();
+          window.dispatchEvent(
+            new CustomEvent("buyu:cart-updated", { detail: { delta: 1 } })
+          );
+        } else {
+          setFeedbackMsg(res.message || "Open listing to add to cart");
+        }
+      } finally {
+        quickAddInFlight.current = false;
       }
     });
   }
@@ -308,26 +311,14 @@ export function MarketplaceListingCard({
                 onClick={handleQuickAdd}
                 disabled={isPending}
                 aria-label={actionAriaLabel}
-                title={
-                  cartFeedback === "added" ? "Added to cart" : "Add to cart"
-                }
+                title="Add to cart"
                 className={`bu-press flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-white shadow-[0_2px_6px_rgba(78,42,132,0.28)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4E2A84] disabled:cursor-wait ${
-                  cartFeedback === "added"
-                    ? "bg-[#027A48] shadow-[0_2px_6px_rgba(2,122,72,0.28)]"
-                    : cartFeedback === "error"
-                      ? "bg-[#B42318]"
-                      : "bg-[#4E2A84] hover:bg-[#381C63]"
+                  feedbackMsg ? "bg-[#B42318]" : "bg-[#4E2A84] hover:bg-[#381C63]"
                 }`}
               >
                 {isPending ? (
                   <Loader2
                     className="h-4 w-4 animate-spin"
-                    aria-hidden="true"
-                  />
-                ) : cartFeedback === "added" ? (
-                  <Check
-                    className="bu-check-pop h-4 w-4"
-                    strokeWidth={2.5}
                     aria-hidden="true"
                   />
                 ) : (
@@ -350,14 +341,8 @@ export function MarketplaceListingCard({
             )}
           </div>
 
-          {cartFeedback !== "idle" && feedbackMsg ? (
-            <p
-              role="status"
-              aria-live="polite"
-              className={`mt-1.5 truncate text-[11px] font-medium ${
-                cartFeedback === "error" ? "text-[#B42318]" : "text-[#027A48]"
-              }`}
-            >
+          {feedbackMsg ? (
+            <p role="status" className="mt-1.5 truncate text-[11px] font-medium text-[#B42318]">
               {feedbackMsg}
             </p>
           ) : null}
